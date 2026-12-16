@@ -2,6 +2,10 @@
 
 All notable changes to the SmartMemory Obsidian plugin are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## Unreleased - PLAT-NODE24-SWITCH-1 (2026-12-16)
+
+- Tooling: JavaScript toolchain moves from Node 22 to Node 24 (`.nvmrc`, CI `setup-node`, `engines.node` where it named 22). Tests, builds and lint run clean on 24 in the trial (PLAT-NODE24-TRIAL-1).
+
 ## Unreleased
 
 - UI-ORIGIN-UNKNOWN-NEUTRAL-1 (2026-11-25, user-visible): a search result with an unknown origin no longer gets the red dashed badge or the "likely a server-side propagation bug" tooltip. It shows `unknown` like any other origin. The embedded graph view follows the `@smartmemory/graph` change of the same name (no red border or red text for unknown). No data, filter or tier logic changed.
