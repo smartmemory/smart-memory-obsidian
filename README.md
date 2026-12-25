@@ -2,7 +2,7 @@
 
 Bring [SmartMemory](https://smartmemory.ai)'s entity extraction, knowledge graph, multi-hop search, and contradiction detection into your Obsidian vault.
 
-> **Requires a SmartMemory account.** A free tier is available (1,000 notes, 200 searches/day). Paid tiers unlock higher quotas and team workspaces.
+> **Requires a SmartMemory account.** A free tier is available (10,000 notes, 200 searches/day). Paid tiers unlock higher quotas and team workspaces.
 
 ## Features
 
@@ -49,7 +49,7 @@ API key can also be supplied via the `SMARTMEMORY_API_KEY` environment variable,
 
 ## Quotas & free tier
 
-- Free tier: **1,000 notes**, **200 searches/day**.
+- Free tier: **10,000 notes**, **200 searches/day**.
 - Hitting the note cap: ingest returns 429 and the plugin shows an upgrade modal.
 - Hitting the daily search cap: search returns 429 and a non-blocking notice surfaces.
 - Both errors are non-destructive. The plugin never deletes vault content.
