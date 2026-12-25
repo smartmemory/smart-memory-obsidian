@@ -2,7 +2,7 @@ import { Plugin, Notice } from 'obsidian';
 
 // Injected by esbuild's `define`; see esbuild.config.mjs.
 declare const __SMARTMEMORY_VERSION__: string;
-import { SmartMemoryClient } from 'smartmemory-sdk-js/core';
+import { SmartMemoryClient } from '@smartmemory/sdk-js/core';
 import { createObsidianFetch } from './transport';
 import { resolveClientConfig } from './services/client-config';
 import type { HealthCapabilities } from './services/health';

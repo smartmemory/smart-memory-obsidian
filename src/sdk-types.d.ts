@@ -1,4 +1,4 @@
-declare module 'smartmemory-sdk-js/core' {
+declare module '@smartmemory/sdk-js/core' {
 	export interface SmartMemoryClientConfig {
 		mode?: 'apiKey' | 'sso';
 		apiKey?: string;

@@ -19,7 +19,7 @@
  */
 import { WorkspaceLeaf } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
-import type { DecisionListResponse } from 'smartmemory-sdk-js/core';
+import type { DecisionListResponse } from '@smartmemory/sdk-js/core';
 import { SmartMemoryPanelBase } from './panel-base';
 
 export const DECISIONS_PANEL_TYPE = 'smartmemory-decisions';

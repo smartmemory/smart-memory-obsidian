@@ -5,22 +5,17 @@
 #   tests/e2e-electron/run-linux.sh                    every spec, current Obsidian
 #   OBSIDIAN_VERSION=1.5.3 tests/e2e-electron/run-linux.sh panels
 #
-# Arguments go to Playwright. It tests the last commit (HEAD) of this checkout and
-# of the graph and SDK checkouts next to it, uncommitted changes are left out.
+# Arguments go to Playwright. It tests the last commit (HEAD) of this checkout with
+# the packages it brings itself, uncommitted changes are left out.
 #
 # Env:  OBSIDIAN_VERSION   one or more versions, "1.16.2 1.5.3" (default: current)
 #       E2E_OUT            folder for pictures and traces of failed tests
 #                          (default .obsidian-test-runs/linux, emptied first)
-#       SMARTMEMORY_GRAPH_PATH, SMARTMEMORY_SDK_PATH   other checkouts to build with
 #       LARGE_VAULT_NOTES, E2E_VERBOSE                 passed on to the tests
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(git -C "$HERE" rev-parse --show-toplevel)"
-# The sibling checkouts sit next to the main checkout, also when this is a worktree.
-SIBLINGS="$(dirname "$(dirname "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)")")"
-GRAPH="${SMARTMEMORY_GRAPH_PATH:-$SIBLINGS/smart-memory-graph}"
-SDK="${SMARTMEMORY_SDK_PATH:-$SIBLINGS/smart-memory-sdk-js}"
 VERSIONS="${OBSIDIAN_VERSION:-$(node -p "require('$HERE/obsidian-versions.json').current")}"
 OUT="${E2E_OUT:-$HERE/.obsidian-test-runs/linux}"
 IMAGE="node:$(cat "$REPO/.nvmrc")-bookworm-slim"
@@ -45,13 +40,10 @@ wait_for_load() {
 	done
 }
 
-# Own copies of the committed state, nothing of this machine is mounted.
-for pair in "smart-memory-obsidian=$REPO" "smart-memory-graph=$GRAPH" "smart-memory-sdk-js=$SDK"; do
-	name="${pair%%=*}" path="${pair#*=}"
-	[ -z "$(git -C "$path" status --porcelain)" ] || echo "[run-linux] WARNING: uncommitted changes in $path are not tested"
-	git clone -q --depth 1 "file://$path" "$work/$name"
-	echo "[run-linux] $name $(git -C "$work/$name" rev-parse HEAD)"
-done
+# An own copy of the committed state, nothing of this machine is mounted.
+[ -z "$(git -C "$REPO" status --porcelain)" ] || echo "[run-linux] WARNING: uncommitted changes in $REPO are not tested"
+git clone -q --depth 1 "file://$REPO" "$work/smart-memory-obsidian"
+echo "[run-linux] smart-memory-obsidian $(git -C "$work/smart-memory-obsidian" rev-parse HEAD)"
 
 wait_for_load
 docker run -d --init --name "$NAME" --memory 4g --memory-swap 4g --cpus 3 --shm-size 1g "$IMAGE" sleep infinity >/dev/null
@@ -62,11 +54,9 @@ docker exec "$NAME" sh -ec '
 		libgtk-3-0 libnss3 libasound2 libgbm1 libxss1 libxtst6 libsecret-1-0 libnotify4 >/dev/null
 	mkdir /work && chown node:node /work' 2>&1 | grep -v '^debconf: ' || [ "${PIPESTATUS[0]}" = 0 ]
 COPYFILE_DISABLE=1 tar -C "$work" --no-xattrs -cf - . | docker exec -i -u node "$NAME" tar -C /work -xf -
-docker exec -u node -w /work "$NAME" sh -ec '
-	for repo in smart-memory-sdk-js smart-memory-graph smart-memory-obsidian; do
-		(cd $repo && npm install --ignore-scripts --no-package-lock --no-audit --no-fund --loglevel=error)
-	done
-	cd smart-memory-obsidian && npm run build'
+docker exec -u node -w /work/smart-memory-obsidian "$NAME" sh -ec '
+	npm install --ignore-scripts --no-package-lock --no-audit --no-fund --loglevel=error
+	npm run build'
 
 rm -rf "$OUT"
 mkdir -p "$OUT"

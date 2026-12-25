@@ -1,11 +1,11 @@
 import type { App, TFile } from 'obsidian';
-import type { SmartMemoryClient } from 'smartmemory-sdk-js/core';
+import type { SmartMemoryClient } from '@smartmemory/sdk-js/core';
 import type { MappingStore } from '../bridge/mapping-store';
 import type { SmartMemorySettings } from '../types';
 import { writeSmartMemoryFrontmatter, readSmartMemoryId } from '../bridge/frontmatter';
 import { parseOkf, type OkfDocument } from '../bridge/okf';
 import { isPathExcluded } from '../util/exclusions';
-import { readSaveReceipt, type SavedItem } from './save-receipt';
+import { readSaveReceipt, storedDespiteFailure, type SavedItem } from './save-receipt';
 import { resourceWorkspace } from '../bridge/resource-workspace';
 
 export type IngestEvent =
@@ -138,7 +138,14 @@ export class IngestService {
 	}
 
 	private async saveContent(content: string, path: string, okf: OkfDocument | null): Promise<SavedItem> {
-		const receipt = await this.client.memories.ingest(content, { context: ingestContext(path, okf) });
+		let receipt: unknown;
+		try {
+			receipt = await this.client.memories.ingest(content, { context: ingestContext(path, okf) });
+		} catch (err) {
+			receipt = storedDespiteFailure(err);
+			if (!receipt) throw err;
+			console.warn('[smartmemory] the note is stored, but the server could not process it further', path);
+		}
 		return readSaveReceipt(receipt, path);
 	}
 

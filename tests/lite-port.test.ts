@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createObsidianFetch } from '../src/transport';
 import { LITE_DAEMON_URL, LITE_API_URL_DESC, EMPTY_MAPPINGS } from '../src/types';
 import SmartMemoryPlugin from '../src/main';
-import { SmartMemoryClient } from 'smartmemory-sdk-js/core';
+import { SmartMemoryClient } from '@smartmemory/sdk-js/core';
 
 vi.mock('obsidian', async (importOriginal) => ({
 	...(await importOriginal<Record<string, unknown>>()),

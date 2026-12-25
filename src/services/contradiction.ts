@@ -1,4 +1,4 @@
-import type { SmartMemoryClient } from 'smartmemory-sdk-js/core';
+import type { SmartMemoryClient } from '@smartmemory/sdk-js/core';
 
 export type SupersessionKind = 'superseded' | 'supersedes';
 

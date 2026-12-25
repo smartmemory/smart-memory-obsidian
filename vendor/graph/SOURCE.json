@@ -1,0 +1,10 @@
+{
+	"package": "@smartmemory/graph",
+	"version": "2.0.2",
+	"repository": "https://github.com/smartmemory/smart-memory-graph",
+	"commit": "e4482867077a86f7d51992798e4961c8419526dc",
+	"files": {
+		"index.js": "5ac31d7d5642c4b359439e0e7e0bdd1c7fb790e2ba557c36b0f11be175f72152",
+		"index.css": "f7839b1693c3e0aa6faaa19266f5012e323c0afd9a9929afe91ff794ea9d3b61"
+	}
+}

@@ -7,6 +7,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { IngestService, hashContent } from '../src/services/ingest';
 import { readSaveReceipt, SaveReceiptError } from '../src/services/save-receipt';
+import { SmartMemoryClient } from '@smartmemory/sdk-js/core';
 import { MappingStore } from '../src/bridge/mapping-store';
 import { EMPTY_MAPPINGS, DEFAULT_SETTINGS } from '../src/types';
 
@@ -219,5 +220,32 @@ describe('MappingStore revisions', () => {
 		again.handleDelete('b.md');
 		expect(again.getRevision('b.md')).toBeUndefined();
 		expect(new MappingStore({ ...EMPTY_MAPPINGS }).getRevision('x.md')).toBeUndefined();
+	});
+});
+
+describe('the published SDK', () => {
+	function serviceFor(body: any) {
+		const store = new MappingStore(structuredClone(EMPTY_MAPPINGS));
+		const client = new SmartMemoryClient({
+			mode: 'apiKey', apiKey: 'test', apiBaseUrl: 'http://127.0.0.1:1', storage: 'memory',
+			fetchFn: (async () => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })) as any,
+		});
+		const service = new IngestService({ client, app: createApp() as any, mappingStore: store, settings: DEFAULT_SETTINGS });
+		return { store, save: () => service.ingestFile({ path: 'n.md', _content: 'text' } as any, { skipEnrichment: true, userInitiated: true }) };
+	}
+
+	it('maps a note the server stored but could not process', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const { store, save } = serviceFor({ ...receipt('mem_stored', 2), processing_stage: 'failed' });
+		expect((await save()).itemId).toBe('mem_stored');
+		expect(store.getMemoryId('n.md')).toBe('mem_stored');
+		expect(warn).toHaveBeenCalledWith(expect.stringContaining('the note is stored'), 'n.md');
+		warn.mockRestore();
+	});
+
+	it('still refuses a stage it does not know', async () => {
+		const { store, save } = serviceFor({ ...receipt('mem_x'), processing_stage: 'sideways' });
+		await expect(save()).rejects.toMatchObject({ code: 'unsupported_state' });
+		expect(store.getMemoryId('n.md')).toBeNull();
 	});
 });

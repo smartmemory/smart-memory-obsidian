@@ -2,8 +2,7 @@
  * Read the SmartMemory 2.0 save receipt a `client.memories.ingest(...)` call
  * resolves to (smart-memory-docs docs/features/SM2-SAVE-1/save-receipt-contract.json).
  *
- * Assumed SDK build: smart-memory-sdk-js branch `rel-callers-jssdk-1` (f37df78,
- * REL-CALLERS-JSSDK-1). There `ingest` resolves to a `SaveReceipt` whose
+ * In the pinned `@smartmemory/sdk-js`, `ingest` resolves to a `SaveReceipt` whose
  * `item_id` delegates to `subject.item_id` and whose `revision` is a wire field.
  * The SDK itself throws on an unknown major, subject kind or state, so a
  * receipt that reaches this function is already a readable 1.x receipt.
@@ -48,4 +47,15 @@ export function readSaveReceipt(result: unknown, path: string): SavedItem {
 	}
 	const rev = r?.revision ?? r?.result?.revision;
 	return { itemId, revision: typeof rev === 'number' ? rev : undefined, runId };
+}
+
+/**
+ * The receipt inside an SDK error, when the server stored the item and only its
+ * processing failed. The SDK refuses the stage `failed`, but the item is there:
+ * treating this as a failed save would leave the note without its item id.
+ */
+export function storedDespiteFailure(err: unknown): unknown {
+	const { code, raw } = (err ?? {}) as { code?: unknown; raw?: { processing_stage?: unknown; subject?: { item_id?: unknown } } };
+	const stored = code === 'unsupported_state' && raw?.processing_stage === 'failed' && raw.subject?.item_id;
+	return stored ? raw : null;
 }

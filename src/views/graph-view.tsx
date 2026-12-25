@@ -1,15 +1,15 @@
 import { ItemView, WorkspaceLeaf, TFile, Notice } from 'obsidian';
 import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { GraphExplorer } from '@smartmemory/graph';
-import { createSDKAdapter } from '@smartmemory/graph/src/adapters/sdkAdapter';
+import { createSDKAdapter, GraphExplorer, setGraphStorage, type GraphAdapter, type GraphNode } from '../../vendor/graph';
 import type SmartMemoryPlugin from '../main';
+import { viewStorage } from '../services/view-storage';
 
 export const GRAPH_VIEW_TYPE = 'smartmemory-graph';
 
 /**
- * Obsidian ItemView shell that mounts the shared @smartmemory/graph
- * GraphExplorer React component.
+ * Obsidian ItemView shell that mounts the shared GraphExplorer React
+ * component from vendor/graph, a built copy of @smartmemory/graph.
  *
  * The plugin previously rolled its own Cytoscape integration (BFS, field
  * normalization, layout, styles, all custom). That duplicated the work
@@ -24,7 +24,7 @@ export class GraphView extends ItemView {
 	private rootEl: HTMLElement | null = null;
 	private reactRoot: Root | null = null;
 	/** GraphExplorer loads the whole graph for every new adapter, so one is kept per client. */
-	private adapter: ReturnType<typeof createSDKAdapter> | null = null;
+	private adapter: GraphAdapter | null = null;
 	private adapterClient: SmartMemoryPlugin['client'] = null;
 	/** GraphExplorer reloads in the background when this changes. */
 	private refreshSignal = 0;
@@ -50,6 +50,7 @@ export class GraphView extends ItemView {
 		// .smartmemory-graph-view and .smartmemory-graph-mount.
 		const mount = this.rootEl.createDiv({ cls: 'smartmemory-graph-mount' });
 
+		setGraphStorage(viewStorage(this.plugin.app));
 		this.reactRoot = createRoot(mount);
 		this.loadedRevision = this.plugin.graphRevision;
 		this.render();
@@ -139,9 +140,7 @@ export class GraphView extends ItemView {
 		}
 
 		if (!this.adapter || this.adapterClient !== client) {
-			// @smartmemory/graph carries its own SDK declaration copy; runtime
-			// clients are compatible even though the duplicate nominal types drift.
-			this.adapter = createSDKAdapter(client as any);
+			this.adapter = createSDKAdapter(client);
 			this.adapterClient = client;
 		}
 
@@ -157,7 +156,7 @@ export class GraphView extends ItemView {
 				// want the legend back can run /smartmemory diagnose or
 				// view the graph in the web app.
 				showOriginLegend: false,
-				onNodeOpen: (node: any) => this.openVaultFileForNode(node),
+				onNodeOpen: (node) => void this.openVaultFileForNode(node),
 				// Hide the selection toolbar (Move / Isolate / Delete) inside
 				// Obsidian. The Delete action mutates SmartMemory across all
 				// surfaces, which is the wrong destructive default for a
@@ -169,12 +168,12 @@ export class GraphView extends ItemView {
 				// later iteration. For now the component falls back to plain
 				// HTTP fetch via the adapter.
 				className: 'h-full w-full',
-			} as any),
+			}),
 		);
 	}
 
-	private async openVaultFileForNode(node: any): Promise<void> {
-		const itemId: string | undefined = node?.id || node?.item_id;
+	private async openVaultFileForNode(node: GraphNode): Promise<void> {
+		const itemId = node.id || node.item_id;
 		if (!itemId) {
 			new Notice('SmartMemory: node has no id.');
 			return;

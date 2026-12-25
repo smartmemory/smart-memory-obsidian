@@ -4,7 +4,7 @@ import { resolve, dirname } from 'node:path';
 import { createServer } from 'node:http';
 import { load, dump } from 'js-yaml';
 import { MarkdownView, TFile, TFolder } from 'obsidian';
-import { SmartMemoryClient } from 'smartmemory-sdk-js/core';
+import { SmartMemoryClient } from '@smartmemory/sdk-js/core';
 import SmartMemoryPlugin from '../../src/main';
 import { MappingStore } from '../../src/bridge/mapping-store';
 import { IngestService } from '../../src/services/ingest';

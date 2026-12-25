@@ -1,20 +1,19 @@
 #!/usr/bin/env bash
 #
 # Release the Obsidian plugin as part of a SmartMemory point-release cut
-# (OBSIDIAN-RELEASE-SYNC-SUBMIT-1). The plugin version equals the core version.
+# (OBSIDIAN-RELEASE-SYNC-SUBMIT-1). The plugin counts its own patch version.
 #
 # Before running: node scripts/set-version.mjs <x.y.z>, commit, push to main.
 #
 # Usage:
 #   scripts/release.sh <x.y.z> --notes <file> [--dry-run]
 #
-# Env:
-#   SMARTMEMORY_SDK_PATH  clean smart-memory-sdk-js checkout at the same release
-#                         (default: ../smart-memory-sdk-js). The build must
-#                         report dirty=false.
+# The build uses only this repository and npm. It stops unless every bundled
+# package is installed at the exact version in package.json and vendor/graph has
+# the hashes in its SOURCE.json (scripts/inputs.mjs).
 #
 # Steps: check version parity and that the tag is new, build, refuse if the
-# build changes the committed styles.css or the SDK was dirty, stage the three
+# build changes the committed styles.css or the inputs are not the pinned ones, stage the three
 # assets under .build/release-<x.y.z>/, then (not with --dry-run) create the
 # GitHub release tagged <x.y.z> (no "v") at HEAD with main.js, manifest.json
 # and styles.css attached. Obsidian installs the release whose tag equals the
@@ -64,8 +63,9 @@ fi
 
 npm run build
 HEADER=$(head -n 1 main.js)
+EXPECTED=$(node --input-type=module -e "import { checkInputs } from './scripts/inputs.mjs'; console.log(checkInputs(process.cwd()).banner)")
 echo "release: main.js header: $HEADER"
-[[ "$HEADER" == *"dirty=false"* ]] || die "SDK build was dirty or unstamped: use a clean SDK checkout (SMARTMEMORY_SDK_PATH)"
+[[ "$HEADER" == "$EXPECTED" ]] || die "main.js was not built from the pinned inputs ($EXPECTED)"
 if ! git diff --quiet -- styles.css; then
   git checkout -- styles.css
   die "the build changed styles.css: rebuild, commit styles.css, and rerun"
