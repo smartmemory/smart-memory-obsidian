@@ -14,6 +14,7 @@ Checked and repaired for current Obsidian (OBSIDIAN-PLUGIN-CURRENT-1). Tested in
 ### Fixed
 - **The graph pane no longer loads the whole graph again on every note you open.** It loads again after a save or an enrichment.
 - **The graph pane is no longer empty on Obsidian 1.5** and on older iPhones and iPads. Their browser engine skipped all styles of the pane.
+- **The status bar shows the right number of memories after a sync.** It stayed on "syncing" with the old number until the next restart.
 - **Settings that change on another device are picked up** when your vault syncs, without a restart. The list of notes already sent stays as it is on this device.
 - **Auto-link no longer overwrites an edit made while its preview was open.** It writes through Obsidian's safe file update.
 - Panels, timers and the graph work in pop-out windows.

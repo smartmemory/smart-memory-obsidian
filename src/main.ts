@@ -307,10 +307,13 @@ export default class SmartMemoryPlugin extends Plugin {
 			onMappingsChanged: () => this.saveMappings(),
 			onEvent: (event) => {
 				if (event.type === 'batch-progress') {
-					this.statusBar?.setStatus('syncing');
+					if (event.processed < event.total) this.statusBar?.setStatus('syncing');
+					else void this.refreshCount();
 				} else if (event.type === 'ingest-complete') {
 					this.graphRevision += 1;
 					this.statusBar?.setLastSync(new Date());
+					// A folder sync asks once, at its end, not once per note.
+					if (!this.ingestService?.batchInProgress) void this.refreshCount();
 					showFirstIngestTour(this);
 				} else if (event.type === 'enrichment-complete') {
 					this.graphRevision += 1;
@@ -397,6 +400,21 @@ export default class SmartMemoryPlugin extends Plugin {
 			if (generation !== this.clientGeneration) return false;
 			this.statusBar?.setStatus('disconnected');
 			return false;
+		}
+	}
+
+	/** After a save or a folder sync: show the new number of memories, and leave "syncing". */
+	private async refreshCount(): Promise<void> {
+		const generation = this.clientGeneration;
+		try {
+			const result = await this.client?.memories.list({ limit: 1 });
+			if (!result || generation !== this.clientGeneration) return;
+			this.statusBar?.setStatus('connected');
+			this.statusBar?.setCount(result.total || 0);
+		} catch (err) {
+			if (generation !== this.clientGeneration) return;
+			console.warn('[smartmemory] could not read the number of memories after a sync', err);
+			this.statusBar?.setStatus('disconnected');
 		}
 	}
 
