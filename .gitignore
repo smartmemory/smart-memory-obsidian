@@ -1,11 +1,15 @@
 node_modules
 main.js
+# esbuild's own CSS output; a production build folds it into styles.css
+main.css
 *.js.map
 data.json
 package-lock.json
 
 # Tier 2 E2E (DIST-OBSIDIAN-E2E-2) generated artifacts
 tests/e2e-electron/.obsidian-test-runs/
+# Obsidian versions fetched by fetch-obsidian.mjs
+tests/e2e-electron/.obsidian-app-cache/
 tests/e2e-electron/playwright-report/
 tests/e2e-electron/test-results/
 # Plugin binaries are installed into the fixture vault at test time by install-plugin.ts

@@ -1,0 +1,15 @@
+{
+  "_comment": "SHA-256 of the macOS installers on github.com/obsidianmd/obsidian-releases. 1.16.2 equals the digest GitHub publishes. GitHub publishes none for 1.5.3, so that one is the digest of our own download on 2026-12-25; its code signature is checked on every fetch.",
+  "current": "1.16.2",
+  "oldest": "1.5.3",
+  "versions": {
+    "1.16.2": {
+      "asset": "Obsidian-1.16.2.dmg",
+      "sha256": "fbe15c03e21526a54c8a770de4abbb3fa8b9771bdb8db5a6084c6b0ec50ec81c"
+    },
+    "1.5.3": {
+      "asset": "Obsidian-1.5.3-universal.dmg",
+      "sha256": "0178f3430671c91688f26314d84b0d2b47d17174bb50d34158f5de2738289a56"
+    }
+  }
+}

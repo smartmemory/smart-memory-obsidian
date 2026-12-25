@@ -1,7 +1,7 @@
 import esbuild from 'esbuild';
 import process from 'process';
-import { readFileSync, writeFileSync, existsSync, rmSync } from 'fs';
-import { resolve } from 'path';
+import { appendFileSync, readFileSync, writeFileSync, existsSync, realpathSync, rmSync } from 'fs';
+import { dirname, join, resolve } from 'path';
 import postcss from 'postcss';
 import tailwindcss from 'tailwindcss';
 import autoprefixer from 'autoprefixer';
@@ -20,7 +20,17 @@ const reactDomDir = resolve('./node_modules/react-dom');
 // the layout-extension registration in @smartmemory/graph's
 // useCytoscape.js (cytoscape.use(coseBilkent)) and any other consumer
 // share one cytoscape singleton.
-const cytoscapeDir = resolve('./node_modules/@smartmemory/graph/node_modules/cytoscape');
+// npm nests it under the graph package; pnpm puts it next to the graph package
+// in its store. Take the first one Node itself would find from there.
+const cytoscapeDir = findDependency('cytoscape', realpathSync('./node_modules/@smartmemory/graph'));
+
+function findDependency(name, from) {
+	for (let dir = from; ; dir = dirname(dir)) {
+		const candidate = join(dir, 'node_modules', name);
+		if (existsSync(join(candidate, 'package.json'))) return candidate;
+		if (dir === dirname(dir)) throw new Error(`${name} is not installed for ${from}`);
+	}
+}
 
 const prod = process.argv[2] === 'production';
 // A failed release build must not leave an older main.js looking publishable.
@@ -91,6 +101,13 @@ try {
 
 	if (prod) {
 		await context.rebuild();
+		// @smartmemory/graph imports stylesheets of its own (the decision row in the
+		// detail panel). esbuild collects them in main.css, which Obsidian never
+		// loads, so they go into styles.css. Their class names are all prefixed.
+		if (existsSync('main.css')) {
+			appendFileSync('styles.css', readFileSync('main.css', 'utf8'));
+			rmSync('main.css');
+		}
 	} else {
 		await context.watch();
 	}

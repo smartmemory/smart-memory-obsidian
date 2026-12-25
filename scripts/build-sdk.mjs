@@ -57,6 +57,8 @@ export function buildSdk(pluginDir) {
 		const alias = {};
 		for (const [subpath, entry] of Object.entries(pkg.exports)) {
 			const output = typeof entry === 'string' ? entry : entry.default;
+			// A types-only entry (./decisionEffects) ships no code, so there is nothing to alias.
+			if (output === undefined && entry?.types && Object.keys(entry).length === 1) continue;
 			if (!output?.startsWith('./dist/') || !existsSync(join(dir, output))) {
 				throw new Error(`SDK build failed: missing dist export ${subpath} (${output}) in ${source}.`);
 			}

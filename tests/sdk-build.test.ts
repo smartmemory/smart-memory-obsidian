@@ -65,6 +65,22 @@ it('records the clean SDK commit in the production bundle', () => {
 	expect(readFileSync(join(plugin, 'main.js'), 'utf8').split('\n')[0]).toContain(`SDK git=${sha} dirty=false`);
 }, 120_000);
 
+it('builds with a types-only SDK export and ships the graph stylesheets in styles.css', () => {
+	const pkgPath = join(sdk, 'package.json');
+	const before = readFileSync(pkgPath, 'utf8');
+	const pkg = JSON.parse(before);
+	pkg.exports['./typesOnlyProbe'] = { types: './src/typesOnlyProbe.d.ts' };
+	writeFileSync(pkgPath, JSON.stringify(pkg, null, 2));
+	try {
+		const result = build();
+		expect(result.status, output(result)).toBe(0);
+	} finally {
+		writeFileSync(pkgPath, before);
+	}
+	expect(readFileSync(join(plugin, 'styles.css'), 'utf8')).toContain('.sm-decision-actions');
+	expect(existsSync(join(plugin, 'main.css')), 'Obsidian never loads main.css').toBe(false);
+}, 120_000);
+
 it('replaces older dist with fresh SDK source and records dirty provenance', () => {
 	const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: sdk, encoding: 'utf8' }).trim();
 	const client = join(sdk, 'src/api/SmartMemoryClient.js');
