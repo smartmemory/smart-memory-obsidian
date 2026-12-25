@@ -61,7 +61,7 @@ docker exec "$NAME" sh -ec '
 		ca-certificates curl git xvfb xauth fonts-liberation fonts-noto-color-emoji \
 		libgtk-3-0 libnss3 libasound2 libgbm1 libxss1 libxtst6 libsecret-1-0 libnotify4 >/dev/null
 	mkdir /work && chown node:node /work' 2>&1 | grep -v '^debconf: ' || [ "${PIPESTATUS[0]}" = 0 ]
-tar -C "$work" -cf - . | docker exec -i -u node "$NAME" tar -C /work -xf -
+COPYFILE_DISABLE=1 tar -C "$work" --no-xattrs -cf - . | docker exec -i -u node "$NAME" tar -C /work -xf -
 docker exec -u node -w /work "$NAME" sh -ec '
 	for repo in smart-memory-sdk-js smart-memory-graph smart-memory-obsidian; do
 		(cd $repo && npm install --ignore-scripts --no-package-lock --no-audit --no-fund --loglevel=error)
