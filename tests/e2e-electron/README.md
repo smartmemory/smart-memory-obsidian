@@ -3,8 +3,30 @@
 **Status:** BUILT (2026-06-05), on Obsidian 1.16.2 and 1.5.3 since 2.0.8 (2026-12-25).
 **Tracked by:** [`DIST-OBSIDIAN-E2E-2`](../../../smart-memory-docs/docs/features/DIST-OBSIDIAN-E2E-2/plan.md).
 
+**The normal way, also on a Mac.** One command, no window on your screen:
+
 ```bash
-pnpm run test:e2e-electron         # all electron specs, current Obsidian
+tests/e2e-electron/run-linux.sh                                      # all specs, current Obsidian
+OBSIDIAN_VERSION="1.16.2 1.5.3" tests/e2e-electron/run-linux.sh      # before a release: both versions
+tests/e2e-electron/run-linux.sh panels                               # one spec, arguments go to Playwright
+```
+
+It needs Docker and nothing else. Each run makes one container (4 GB, 3 processors)
+with its own virtual display, copies the last commit of this checkout and of the
+graph and SDK checkouts into it, builds the plugin, fetches Obsidian for Linux and
+removes the container at the end. Nothing of the machine is mounted and no port is
+opened. **Commit first: uncommitted changes are not tested** (it warns). Setup takes
+about 4 minutes, the specs about 2 per version. Pictures of the graph pane and
+traces of failed tests land in `.obsidian-test-runs/linux/`. It waits while the
+load of the machine is 15 or more.
+
+The stall limit in `large-vault.electron.spec.ts` (1,000 ms) is close for the graph
+pane: 846 to 1,359 ms were measured in the container, more on a busy machine. Read
+the printed number before you look for a new bug, and do not raise the limit.
+
+Settings of the specs themselves:
+
+```bash
 # env: OBSIDIAN_VERSION=1.5.3  another version listed in obsidian-versions.json
 #      OBSIDIAN_BIN=<path>   use this binary instead of a fetched one
 #      E2E_MAIN_JS=<path>    install this bundle instead of main.js (to compare two builds)
@@ -30,9 +52,9 @@ command-palette registration, real panel reveal in the sidebar, and the
 `obsidian-versions.json` names the current version, the oldest supported one
 (equal to `minAppVersion`) and the SHA-256 of each download. `fetch-obsidian.mjs`
 fetches them from Obsidian's own GitHub releases into `.obsidian-app-cache/`
-(gitignored) and checks the sum. Your installed Obsidian is never used. The
+(gitignored) and checks the sum, for macOS and for Linux on arm64. Your installed Obsidian is never used. The
 version is read back inside the running app, printed, and compared with the one
-asked for. For a new Obsidian: add its version and sum, set `current`, run all
+asked for. For a new Obsidian: add its version and both sums, set `current`, run all
 specs on both versions.
 
 ## How it boots Obsidian (the hard part)
@@ -68,7 +90,8 @@ background ingest/sweeps off) written per-run by the fixture.
 | `mock-backend.ts` | HTTP mock for the SmartMemory API: a small working store for save, search and graph, and canned data for the panels. The only network dependency. |
 | `install-plugin.ts` | Build + copy `main.js`/`manifest.json`/`styles.css` into the fixture vault. |
 | `fetch-obsidian.mjs`, `obsidian-versions.json` | The Obsidian builds to test on, their sums, and the download. |
-| `global-setup.ts` | Runs `install-plugin` once before the suite. |
+| `run-linux.sh` | The normal way to run: throwaway container, virtual display, both versions. |
+| `global-setup.ts` | Runs `install-plugin` once before the suite. Stops on a Mac unless `E2E_WINDOWS_ON_MY_SCREEN=1`. |
 | `playwright.config.ts` | `testMatch: *.electron.spec.ts`, `workers: 1` (Electron is heavy; serialize). |
 | `fixture-vault/` | Committed test vault. Generated plugin binaries under `.obsidian/plugins/` are gitignored. |
 | `smoke.electron.spec.ts` | Plugin loads into the vault; zero console errors. |
@@ -78,6 +101,7 @@ background ingest/sweeps off) written per-run by the fixture.
 
 ## Running
 
-Local only, by design — Obsidian has no headless mode, so this is a developer
-gate (`pnpm run test:e2e-electron`) run on a Mac, not
-a CI job. Tier 1 (`npm test`, Vitest/jsdom) remains the fast, CI-friendly tier.
+Local only, by design: a developer gate (`pnpm run test:e2e-electron`, which is
+`run-linux.sh`), not a CI job. Obsidian has no headless mode, so straight on macOS
+every test opens a window on the screen of whoever sits there. That only starts with
+`E2E_WINDOWS_ON_MY_SCREEN=1 npx playwright test -c tests/e2e-electron/playwright.config.ts`. Tier 1 (`npm test`, Vitest/jsdom) remains the fast, CI-friendly tier.

@@ -26,6 +26,7 @@ Checked and repaired for current Obsidian (OBSIDIAN-PLUGIN-CURRENT-1). Tested in
 
 ### Development
 - The in-app tests fetch the Obsidian version they run on, check its sum and print the version the app reports. One test per feature, plus a vault with 1,000 notes.
+- The in-app tests run in a throwaway Linux container (`tests/e2e-electron/run-linux.sh`), so no Obsidian window opens on the screen. Straight on macOS they only start with `E2E_WINDOWS_ON_MY_SCREEN=1`.
 - `obsidian` types are pinned to 1.16.0, the newest published.
 - The release build works with the current SDK again (it stopped at an export entry that carries types only) and with pnpm, and it now includes the graph package's own styles.
 - Unit tests that load the whole plugin run again (vitest now processes the shared graph package).

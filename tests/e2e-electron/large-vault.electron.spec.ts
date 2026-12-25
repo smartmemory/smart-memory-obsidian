@@ -169,8 +169,17 @@ test.describe('large vault', () => {
 			if (process.env.LARGE_VAULT_SHOT) await page.screenshot({ path: process.env.LARGE_VAULT_SHOT });
 			if (process.env.LARGE_VAULT_DETAILS_SHOT) {
 				const pane = page.locator('.workspace-leaf-content[data-type="smartmemory-graph"]');
+				// Room for the graph: both sidebars and the filter list closed.
+				await page.evaluate(() => {
+					const { leftSplit, rightSplit } = (window as any).app.workspace;
+					leftSplit.collapse();
+					rightSplit.collapse();
+				});
+				await pane.getByRole('button', { name: 'Filters', exact: true }).click();
 				await pane.getByTestId('show-extracted-toggle').check();
 				await page.waitForTimeout(15_000);
+				await pane.getByRole('button', { name: 'Fit', exact: true }).click();
+				await page.waitForTimeout(2_000);
 				await page.screenshot({ path: process.env.LARGE_VAULT_DETAILS_SHOT });
 				// For the picture only: the next step measures from the default again.
 				await pane.getByTestId('show-extracted-toggle').uncheck();

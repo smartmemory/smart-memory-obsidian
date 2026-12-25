@@ -18,7 +18,7 @@ node scripts/set-version.mjs 2.0.8   # manifest.json, package.json, versions.jso
 pnpm test          # vitest run, all suites
 pnpm run test:watch
 pnpm run build     # esbuild → main.js
-pnpm run test:e2e-electron                            # the real app, current version
+pnpm run test:e2e-electron                            # the real app, current version, in a container (Docker), no window opens
 OBSIDIAN_VERSION=1.5.3 pnpm run test:e2e-electron     # the real app, oldest version we support
 ```
 

@@ -58,7 +58,7 @@ docker run -d --init --name "$NAME" --memory 4g --memory-swap 4g --cpus 3 --shm-
 docker exec "$NAME" sh -ec '
 	apt-get update -qq
 	DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-		ca-certificates curl git xvfb xauth fonts-liberation fonts-noto-color-emoji \
+		ca-certificates curl git xvfb xauth fonts-liberation fonts-noto-core fonts-dejavu-core fonts-noto-color-emoji \
 		libgtk-3-0 libnss3 libasound2 libgbm1 libxss1 libxtst6 libsecret-1-0 libnotify4 >/dev/null
 	mkdir /work && chown node:node /work' 2>&1 | grep -v '^debconf: ' || [ "${PIPESTATUS[0]}" = 0 ]
 COPYFILE_DISABLE=1 tar -C "$work" --no-xattrs -cf - . | docker exec -i -u node "$NAME" tar -C /work -xf -
