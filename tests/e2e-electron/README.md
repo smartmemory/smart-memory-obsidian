@@ -21,7 +21,7 @@ traces of failed tests land in `.obsidian-test-runs/linux/`. It waits while the
 load of the machine is 15 or more.
 
 The stall limit in `large-vault.electron.spec.ts` (1,000 ms) is close for the graph
-pane: 846 to 1,359 ms were measured in the container, more on a busy machine. Read
+pane: 653 to 1,359 ms were measured in the container, more on a busy machine. Read
 the printed number before you look for a new bug, and do not raise the limit.
 
 Settings of the specs themselves:
