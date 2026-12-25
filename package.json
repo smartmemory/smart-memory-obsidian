@@ -8,7 +8,7 @@
 		"build": "node esbuild.config.mjs production",
 		"test": "vitest run",
 		"test:watch": "vitest",
-		"test:e2e-electron": "playwright test -c tests/e2e-electron/playwright.config.ts",
+		"test:e2e-electron": "tests/e2e-electron/run-linux.sh",
 		"prepare": "husky"
 	},
 	"devDependencies": {

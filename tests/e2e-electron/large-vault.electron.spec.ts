@@ -7,6 +7,9 @@
  * enough to feel like a hang.
  *
  * Env:  LARGE_VAULT_NOTES  number of notes, default 1000
+ *       LARGE_VAULT_SHOT, LARGE_VAULT_DETAILS_SHOT
+ *                          paths for a picture of the graph pane as it opens, and
+ *                          with "Show extracted details" on
  *       REAL_API_URL, REAL_API_KEY, REAL_WORKSPACE
  *                          run against a service instead of the mock, with a
  *                          throwaway workspace that you remove afterwards
@@ -164,6 +167,16 @@ test.describe('large vault', () => {
 			await page.waitForTimeout(8_000);
 			report('graph pane, first picture', drawn, await takeStalls(page));
 			if (process.env.LARGE_VAULT_SHOT) await page.screenshot({ path: process.env.LARGE_VAULT_SHOT });
+			if (process.env.LARGE_VAULT_DETAILS_SHOT) {
+				const pane = page.locator('.workspace-leaf-content[data-type="smartmemory-graph"]');
+				await pane.getByTestId('show-extracted-toggle').check();
+				await page.waitForTimeout(15_000);
+				await page.screenshot({ path: process.env.LARGE_VAULT_DETAILS_SHOT });
+				// For the picture only: the next step measures from the default again.
+				await pane.getByTestId('show-extracted-toggle').uncheck();
+				await page.waitForTimeout(3_000);
+				await takeStalls(page);
+			}
 		});
 
 		await test.step('start the app again', async () => {

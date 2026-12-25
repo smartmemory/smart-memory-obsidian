@@ -1,15 +1,27 @@
 {
-  "_comment": "SHA-256 of the macOS installers on github.com/obsidianmd/obsidian-releases. 1.16.2 equals the digest GitHub publishes. GitHub publishes none for 1.5.3, so that one is the digest of our own download on 2026-12-25; its code signature is checked on every fetch.",
+  "_comment": "SHA-256 of the downloads on github.com/obsidianmd/obsidian-releases, per platform. For 1.16.2 both equal the digest GitHub publishes. GitHub publishes none for 1.5.3, so those are the digests of our own downloads on 2026-12-25; the code signature of the macOS app is checked on every fetch.",
   "current": "1.16.2",
   "oldest": "1.5.3",
   "versions": {
     "1.16.2": {
-      "asset": "Obsidian-1.16.2.dmg",
-      "sha256": "fbe15c03e21526a54c8a770de4abbb3fa8b9771bdb8db5a6084c6b0ec50ec81c"
+      "darwin": {
+        "asset": "Obsidian-1.16.2.dmg",
+        "sha256": "fbe15c03e21526a54c8a770de4abbb3fa8b9771bdb8db5a6084c6b0ec50ec81c"
+      },
+      "linux-arm64": {
+        "asset": "obsidian-1.16.2-arm64.tar.gz",
+        "sha256": "d70c630c179119f6f8916e6bdd3ea419cadf2d910fe1d4f0626be74d32bae0b8"
+      }
     },
     "1.5.3": {
-      "asset": "Obsidian-1.5.3-universal.dmg",
-      "sha256": "0178f3430671c91688f26314d84b0d2b47d17174bb50d34158f5de2738289a56"
+      "darwin": {
+        "asset": "Obsidian-1.5.3-universal.dmg",
+        "sha256": "0178f3430671c91688f26314d84b0d2b47d17174bb50d34158f5de2738289a56"
+      },
+      "linux-arm64": {
+        "asset": "obsidian-1.5.3-arm64.tar.gz",
+        "sha256": "49ff10ebc747286e708e508df9306431ea5a8cc2d6a771836a31d7ae43df830b"
+      }
     }
   }
 }

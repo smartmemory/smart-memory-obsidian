@@ -44,11 +44,8 @@ const VERSIONS = JSON.parse(readFileSync(resolve(__dirname, 'obsidian-versions.j
 
 /** The binary to run and, when we picked it by version, the version it must report. */
 function resolveObsidian(): { binary: string; expected: string | null } {
-	if (process.env.OBSIDIAN_BIN) return { binary: process.env.OBSIDIAN_BIN, expected: null };
+	if (process.env.OBSIDIAN_BIN) return { binary: process.env.OBSIDIAN_BIN, expected: process.env.OBSIDIAN_VERSION || null };
 	const expected = process.env.OBSIDIAN_VERSION || VERSIONS.current;
-	if (process.platform !== 'darwin') {
-		throw new Error(`Set OBSIDIAN_BIN to an Obsidian ${expected} binary: versions are fetched on macOS only`);
-	}
 	const binary = execFileSync(process.execPath, [resolve(__dirname, 'fetch-obsidian.mjs'), expected], {
 		encoding: 'utf8',
 		stdio: ['ignore', 'pipe', 'inherit'],
