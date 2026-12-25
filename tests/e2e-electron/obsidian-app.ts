@@ -84,8 +84,8 @@ export interface ObsidianOptions {
 	pluginSettings: Record<string, unknown>;
 	/** Merged into data.json's mappings (file path to item id). */
 	mappings: Record<string, string>;
-	/** Items the backend already holds. */
-	backendItems: MockItem[];
+	/** Items the backend already holds. In an object: Playwright reads a bare two-item array as [value, options]. */
+	backend: { items: MockItem[] };
 	/** Changes the vault copy before the app starts. */
 	prepareVault: (vaultDir: string) => void;
 }
@@ -93,10 +93,10 @@ export interface ObsidianOptions {
 export const test = base.extend<{ obsidian: ObsidianHarness } & ObsidianOptions>({
 	pluginSettings: [{}, { option: true }],
 	mappings: [{}, { option: true }],
-	backendItems: [[], { option: true }],
+	backend: [{ items: [] }, { option: true }],
 	prepareVault: [async ({}, use) => use(() => {}), { option: true }],
 
-	obsidian: async ({ pluginSettings, mappings, backendItems, prepareVault }, use, testInfo) => {
+	obsidian: async ({ pluginSettings, mappings, backend, prepareVault }, use, testInfo) => {
 		const { binary, expected } = resolveObsidian();
 		const runDir = resolve(RUNS_DIR, `run-${testInfo.workerIndex}-${testInfo.testId}`);
 		const userDataDir = resolve(runDir, 'userData');
@@ -113,7 +113,7 @@ export const test = base.extend<{ obsidian: ObsidianHarness } & ObsidianOptions>
 		// 1. Mock backend.
 		const mock = await startMockBackend({
 			log: !!process.env.E2E_VERBOSE,
-			items: backendItems.map((i) => ({ ...i })),
+			items: backend.items.map((i) => ({ ...i })),
 		});
 
 		// 2. Runtime plugin settings — point at the mock, skip onboarding, no bg noise.
