@@ -17,12 +17,27 @@ export interface MockRequest {
 	method: string;
 	path: string;
 	query: Record<string, string>;
+	/** Parsed JSON body, when the request carried one. */
+	body?: any;
+}
+
+/** One saved note, as the plugin sent it. */
+export interface MockItem {
+	item_id: string;
+	content: string;
+	memory_type: string;
+	origin: string;
+	source_path?: string;
+	/** Entity names this item mentions (drives neighbors, backlinks and the graph). */
+	entities: string[];
 }
 
 export interface MockBackend {
 	port: number;
 	url: string;
 	requests: MockRequest[];
+	/** Everything saved so far, plus what the test seeded. */
+	items: Map<string, MockItem>;
 	close: () => Promise<void>;
 }
 
@@ -77,12 +92,45 @@ const NEIGHBORS: Record<string, any> = {
 	},
 };
 
+const entityId = (name: string) => `ent-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+
+/** Both legs the service writes: note to entity and entity to note. */
+function neighborsOf(id: string, items: Map<string, MockItem>): any[] {
+	const item = items.get(id);
+	if (item) {
+		return item.entities.map((name) => ({
+			item_id: entityId(name), content: name, memory_type: 'entity', link_type: 'CONTAINS_ENTITY',
+		}));
+	}
+	return [...items.values()]
+		.filter((i) => i.entities.some((name) => entityId(name) === id))
+		.map((i) => ({ item_id: i.item_id, content: i.content, memory_type: i.memory_type, link_type: 'MENTIONED_IN' }));
+}
+
+function fullGraph(items: Map<string, MockItem>): any {
+	const nodes: any[] = [];
+	const edges: any[] = [];
+	const seen = new Set<string>();
+	for (const i of items.values()) {
+		nodes.push({ item_id: i.item_id, content: i.content, memory_type: i.memory_type, origin: i.origin });
+		for (const name of i.entities) {
+			const id = entityId(name);
+			if (!seen.has(id)) {
+				seen.add(id);
+				nodes.push({ item_id: id, content: name, name, node_category: 'entity', entity_type: 'concept' });
+			}
+			edges.push({ source_id: i.item_id, target_id: id, edge_type: 'CONTAINS_ENTITY' });
+		}
+	}
+	return { nodes, edges, total: nodes.length };
+}
+
 function send(res: ServerResponse, status: number, body: unknown): void {
 	res.writeHead(status, {
 		'Content-Type': 'application/json',
 		'Access-Control-Allow-Origin': '*',
 		'Access-Control-Allow-Headers': '*',
-		'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+		'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
 	});
 	res.end(JSON.stringify(body));
 }
@@ -93,13 +141,25 @@ function idFromPath(path: string): string {
 	return m ? m[1] : '';
 }
 
-export function startMockBackend({ log = false }: { log?: boolean } = {}): Promise<MockBackend> {
+export function startMockBackend(
+	{ log = false, items: seed = [] }: { log?: boolean; items?: MockItem[] } = {},
+): Promise<MockBackend> {
 	const requests: MockRequest[] = [];
+	const items = new Map<string, MockItem>(seed.map((i) => [i.item_id, i]));
+	let saves = 0;
 
-	const server = createServer((req, res) => {
+	const server = createServer(async (req, res) => {
+		const chunks: Buffer[] = [];
+		for await (const chunk of req) chunks.push(chunk as Buffer);
+		let body: any;
+		try {
+			body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : undefined;
+		} catch {
+			body = undefined;
+		}
 		const url = new URL(req.url ?? '/', 'http://127.0.0.1');
 		const path = url.pathname;
-		requests.push({ method: req.method ?? 'GET', path, query: Object.fromEntries(url.searchParams) });
+		requests.push({ method: req.method ?? 'GET', path, query: Object.fromEntries(url.searchParams), body });
 		if (log) console.log(`[mock-backend] ${req.method} ${req.url}`);
 
 		if (req.method === 'OPTIONS') return send(res, 204, {});
@@ -115,6 +175,55 @@ export function startMockBackend({ log = false }: { log?: boolean } = {}): Promi
 				user: { id: 'user-e2e', email: 'e2e@test.com', default_team_id: 'team-e2e' },
 				default_team_id: 'team-e2e',
 			});
+		}
+
+		// The working part: save, read, delete, list, search and graph over `items`.
+		if (req.method === 'POST' && path === '/memory/ingest') {
+			const context = body?.context ?? {};
+			const id = `mem-saved-${++saves}`;
+			items.set(id, {
+				item_id: id,
+				content: String(body?.content ?? ''),
+				memory_type: 'semantic',
+				origin: context.origin ?? 'unknown',
+				source_path: context.source_path,
+				// "Extraction": the wikilinks of the note.
+				entities: [...String(body?.content ?? '').matchAll(/\[\[([^\]|]+)/g)].map((m) => m[1]),
+			});
+			return send(res, 200, {
+				schema_version: '1.1',
+				subject: { kind: 'item_save', item_id: id },
+				run_id: `run_${saves}`,
+				status_url: `/memory/status/run_${saves}`,
+				processing_stage: 'received',
+				execution_state: 'queued',
+				outcome: null,
+				terminal: false,
+				result_availability: 'pending',
+				status_version: 1,
+				revision: 1,
+			});
+		}
+		if (path === '/memory/list') {
+			const offset = Number(url.searchParams.get('offset') ?? 0);
+			const limit = Number(url.searchParams.get('limit') ?? 50);
+			return send(res, 200, { items: [...items.values()].slice(offset, offset + limit), total: items.size });
+		}
+		if (path === '/memory/search') {
+			const query = String(body?.query ?? '').toLowerCase();
+			const hits = [...items.values()].filter((i) => i.content.toLowerCase().includes(query));
+			return send(res, 200, { items: hits.slice(0, body?.top_k ?? 10).map((i, n) => ({ ...i, entities: null, score: 0.9 - n / 100 })) });
+		}
+		if (path === '/memory/graph/full') return send(res, 200, fullGraph(items));
+		const known = path.match(/^\/memory\/([^/]+)(\/neighbors)?$/);
+		if (known) {
+			const id = decodeURIComponent(known[1]);
+			if (known[2] && !NEIGHBORS[id]) return send(res, 200, { neighbors: neighborsOf(id, items) });
+			if (!known[2] && items.has(id)) {
+				if (req.method === 'DELETE') items.delete(id);
+				return send(res, 200, { ...items.get(id), item_id: id, revision: 1, entities: null });
+			}
+			if (!known[2] && id.startsWith('mem-saved-')) return send(res, 404, { detail: 'not found' });
 		}
 
 		const memId =
@@ -144,7 +253,11 @@ export function startMockBackend({ log = false }: { log?: boolean } = {}): Promi
 				port,
 				url: `http://127.0.0.1:${port}`,
 				requests,
-				close: () => new Promise<void>((r) => server.close(() => r())),
+				items,
+				close: () => new Promise<void>((r) => {
+					server.close(() => r());
+					server.closeAllConnections();
+				}),
 			});
 		});
 	});

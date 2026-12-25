@@ -22,12 +22,12 @@ test('real Obsidian boots into the fixture vault with the smartmemory plugin loa
 	expect(loaded.vaultName).toBe('fixture-vault');
 });
 
-test('plugin loads without plugin-level console errors', async ({ obsidian }) => {
+test('plugin loads without console errors', async ({ obsidian }) => {
+	// A whole start with the console watched from its first line.
+	obsidian.consoleErrors.length = 0;
+	await obsidian.reload();
 	// Give any deferred load work a beat to surface errors.
 	await obsidian.page.waitForTimeout(1500);
 
-	const pluginErrors = obsidian.consoleErrors.filter(
-		(e) => /smartmemory|uncaught|unhandled/i.test(e),
-	);
-	expect(pluginErrors, `plugin-level console errors:\n${pluginErrors.join('\n')}`).toHaveLength(0);
+	expect(obsidian.consoleErrors, `console errors:\n${obsidian.consoleErrors.join('\n')}`).toEqual([]);
 });

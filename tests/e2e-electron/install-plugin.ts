@@ -36,7 +36,9 @@ export function installPlugin({ build = true }: { build?: boolean } = {}): strin
 	mkdirSync(FIXTURE_PLUGIN_DIR, { recursive: true });
 
 	for (const artifact of ARTIFACTS) {
-		copyFileSync(resolve(PLUGIN_ROOT, artifact), resolve(FIXTURE_PLUGIN_DIR, artifact));
+		// E2E_MAIN_JS: another build of the plugin, to see a new test fail on it first.
+		const src = artifact === 'main.js' && process.env.E2E_MAIN_JS ? process.env.E2E_MAIN_JS : artifact;
+		copyFileSync(resolve(PLUGIN_ROOT, src), resolve(FIXTURE_PLUGIN_DIR, artifact));
 	}
 	console.log(`[install-plugin] installed ${ARTIFACTS.join(', ')} -> ${FIXTURE_PLUGIN_DIR}`);
 	return FIXTURE_PLUGIN_DIR;
