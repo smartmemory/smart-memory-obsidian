@@ -55,7 +55,12 @@ async function buildGraphCss() {
 		autoprefixer(),
 	]).process(input, { from: 'src/graph.css', to: 'graph-utilities.css' });
 
-	const scoped = `.smartmemory-graph-view {\n${result.css}\n}\n`;
+	// Flattened: Chromium below 120 (Obsidian 1.5) and older iOS drop native
+	// nesting, and with it every utility, which left the graph pane 0 px high.
+	const { code: scoped } = await esbuild.transform(`.smartmemory-graph-view {\n${result.css}\n}\n`, {
+		loader: 'css',
+		supported: { nesting: false },
+	});
 
 	const baseStyles = existsSync('src/styles.base.css')
 		? readFileSync('src/styles.base.css', 'utf8')

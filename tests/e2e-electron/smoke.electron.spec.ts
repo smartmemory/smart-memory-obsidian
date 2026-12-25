@@ -29,5 +29,7 @@ test('plugin loads without console errors', async ({ obsidian }) => {
 	// Give any deferred load work a beat to surface errors.
 	await obsidian.page.waitForTimeout(1500);
 
-	expect(obsidian.consoleErrors, `console errors:\n${obsidian.consoleErrors.join('\n')}`).toEqual([]);
+	// Obsidian 1.16.2 logs this one at every start, with our plugin switched off as well.
+	const ours = obsidian.consoleErrors.filter((e) => !e.startsWith("Blocked script execution in 'about:srcdoc'"));
+	expect(ours, `console errors:\n${ours.join('\n')}`).toEqual([]);
 });

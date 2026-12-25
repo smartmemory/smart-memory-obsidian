@@ -2,17 +2,33 @@
 
 All notable changes to the SmartMemory Obsidian plugin are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
-## Unreleased - PLAT-NODE24-SWITCH-1 (2026-12-16)
+## 2.0.8 - 2026-12-25
 
-- Tooling: JavaScript toolchain moves from Node 22 to Node 24 (`.nvmrc`, CI `setup-node`, `engines.node` where it named 22). Tests, builds and lint run clean on 24 in the trial (PLAT-NODE24-TRIAL-1).
+Checked and repaired for current Obsidian (OBSIDIAN-PLUGIN-CURRENT-1). Tested in the real app on Obsidian 1.16.2 and 1.5.3.
 
-## Unreleased
+### Changed
+- **The oldest supported Obsidian is now 1.5.3** (was 1.5.0). It is the oldest 1.5 desktop build Obsidian still publishes, so it is the oldest one we can really test.
+- **Notes that were already in the vault are no longer sent when Obsidian starts.** Obsidian reports every existing file as "created" while it opens a vault, and the plugin took that for new notes. A note that a sync service adds while Obsidian is closed is therefore not sent by itself any more. Edit it, or use "Ingest current note" or "Ingest folder of current note".
+- UI-ORIGIN-UNKNOWN-NEUTRAL-1: a search result with an unknown origin no longer gets the red dashed badge or the "likely a server-side propagation bug" tooltip. It shows `unknown` like any other origin. The embedded graph view follows the `@smartmemory/graph` change of the same name. No data, filter or tier logic changed.
 
-- UI-ORIGIN-UNKNOWN-NEUTRAL-1 (2026-11-25, user-visible): a search result with an unknown origin no longer gets the red dashed badge or the "likely a server-side propagation bug" tooltip. It shows `unknown` like any other origin. The embedded graph view follows the `@smartmemory/graph` change of the same name (no red border or red text for unknown). No data, filter or tier logic changed.
 ### Fixed
+- **The graph pane no longer loads the whole graph again on every note you open.** It loads again after a save or an enrichment.
+- **The graph pane is no longer empty on Obsidian 1.5** and on older iPhones and iPads. Their browser engine skipped all styles of the pane.
+- **Settings that change on another device are picked up** when your vault syncs, without a restart. The list of notes already sent stays as it is on this device.
+- **Auto-link no longer overwrites an edit made while its preview was open.** It writes through Obsidian's safe file update.
+- Panels, timers and the graph work in pop-out windows.
+- "Ingest current note" and "Enrich current note" explain that a file opened from outside the vault cannot be sent.
+- The plugin loads on older iPhones and iPads again (no regular expression lookbehind, which iOS before 16.4 rejects).
 - **Lite mode: saves no longer report "auto-ingest failed" or pile up copies** (BUG-OBSIDIAN-LITE-SAVE-RECEIPT-1). Needs a SmartMemory Lite with the matching fix: Lite now answers each save with a 2.0 receipt, so the note is mapped, an edit replaces the old copy, and an unchanged note is not uploaded again.
 - **Lite mode: the note id and entities are written to frontmatter.** With no workspace id in Lite mode the `resource` write failed silently. The plugin now uses the Lite install's OKF namespace from `/health` (kept in memory only, never saved as your workspace id). A Lite that does not report one gives a clear error.
-- **Frontmatter and enrichment write errors are shown.** They were logged only; they now show a notice (at most one every 10 seconds). Save errors that already showed a notice are not shown twice.
+- **Frontmatter and enrichment write errors are shown.** They used to be logged only. Now they show a notice, at most one every 10 seconds. Save errors that already showed a notice are not shown twice.
+
+### Development
+- The in-app tests fetch the Obsidian version they run on, check its sum and print the version the app reports. One test per feature, plus a vault with 1,000 notes.
+- `obsidian` types are pinned to 1.16.0, the newest published.
+- The release build works with the current SDK again (it stopped at an export entry that carries types only) and with pnpm, and it now includes the graph package's own styles.
+- Unit tests that load the whole plugin run again (vitest now processes the shared graph package).
+- PLAT-NODE24-SWITCH-1: the toolchain moved from Node 22 to Node 24 (`.nvmrc`, CI, `engines.node`).
 
 ## 2.0.7 - 2026-11-25
 

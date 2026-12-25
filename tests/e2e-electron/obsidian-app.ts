@@ -298,19 +298,22 @@ async function waitForVaultPage(browser: Browser, timeoutMs: number): Promise<Pa
 }
 
 /**
- * A vault this app has never seen starts in restricted mode in current
- * versions: community plugins stay off until the user turns them on in the
- * settings. Do that step the way the settings button does.
+ * A vault this app has never seen opens with "Do you trust the author of this
+ * vault?" and community plugins off. Answer it with the button a user clicks,
+ * and close the plugin settings the app then opens.
  */
 async function turnOnCommunityPlugins(page: Page): Promise<void> {
 	await page.waitForFunction(() => (window as any).app?.workspace?.layoutReady === true, undefined, { timeout: 30_000 });
-	const wasOff = await page.evaluate(async () => {
-		const plugins = (window as any).app.plugins;
-		if (plugins.isEnabled()) return false;
-		await plugins.setEnable(true);
-		return true;
-	});
-	if (wasOff) console.log('[obsidian-app] community plugins were off in this new vault, turned on');
+	if (await page.evaluate(() => (window as any).app.plugins.isEnabled())) return;
+	const trust = page.locator('.mod-trust-folder');
+	await trust.getByRole('button', { name: 'Trust author and enable plugins' }).click({ timeout: 15_000 });
+	await trust.waitFor({ state: 'hidden', timeout: 5_000 });
+	await page.waitForFunction(() => (window as any).app.plugins.isEnabled() && (window as any).app.plugins.plugins.smartmemory, undefined, { timeout: 15_000 });
+	// The settings open a moment later, over the window in older versions and beside it in current ones.
+	await page.waitForFunction(() => (window as any).app.setting.activeTab, undefined, { timeout: 3_000 }).catch(() => {});
+	await page.evaluate(() => (window as any).app.setting.close());
+	await page.locator('.modal-container').first().waitFor({ state: 'hidden', timeout: 5_000 });
+	console.log('[obsidian-app] new vault: trusted the author and turned community plugins on');
 }
 
 /**

@@ -14,6 +14,9 @@ export default defineConfig({
 		// backwards-compatible because helpers don't touch the DOM and pure-fn
 		// tests are jsdom-agnostic. DIST-OBSIDIAN-E2E-1 Tier 1.
 		environment: 'jsdom',
+		// The shared graph package ships source with extensionless .jsx imports.
+		// Node cannot resolve those, so Vite has to process the package itself.
+		server: { deps: { inline: [/@smartmemory[+/]graph/] } },
 		alias: {
 			obsidian: path.resolve(__dirname, 'tests/__mocks__/obsidian.ts'),
 		},

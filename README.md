@@ -9,7 +9,7 @@ Bring [SmartMemory](https://smartmemory.ai)'s entity extraction, knowledge graph
 - **Vault ingest:** turn any note into a structured memory item with extracted entities and relations.
 - **Search & Recall:** multi-hop semantic search across your whole vault from a sidebar pane or a floating recall modal (assign it a hotkey in Settings → Hotkeys).
 - **Entity backlinks:** auto-extracted entities become clickable chips that find every note referencing the same person, project, or concept.
-- **Knowledge graph pane:** focused N-hop neighborhood graph centered on the active note.
+- **Knowledge graph pane:** the graph of your workspace, notes and entities together, up to the node limit you set.
 - **Auto-link:** propose `[[wikilinks]]` for entity mentions. Preview-and-accept never modifies code blocks, frontmatter, or existing links.
 - **Inline suggestions:** debounced "Related: [[Note A]], [[Note B]]" widget while you type (opt-in).
 - **Contradiction banner:** when a memory has been superseded server-side, you see it inline with a "View derivation history" button.
@@ -18,7 +18,7 @@ Bring [SmartMemory](https://smartmemory.ai)'s entity extraction, knowledge graph
 
 ### From the Obsidian Community directory
 
-The SmartMemory listing in Obsidian's Community directory is in review. Once it is published, open Settings → Community plugins → Browse, search for "SmartMemory", then select Install and Enable. Until then, use BRAT or a manual install.
+SmartMemory is not in Obsidian's Community directory yet. Use BRAT or a manual install until it is. Once it is listed, open Settings → Community plugins → Browse, search for "SmartMemory", then select Install and Enable.
 
 ### Via BRAT
 
@@ -42,7 +42,7 @@ API key can also be supplied via the `SMARTMEMORY_API_KEY` environment variable,
 
 ## Privacy & data
 
-- All network calls go to your configured SmartMemory API URL (default: `https://api.smartmemory.ai`).
+- All network calls go to your configured SmartMemory API URL (default: `https://api.smartmemory.ai`). Our [privacy policy](https://www.smartmemory.ai/privacy) says what happens to the data there.
 - Note content sent on ingest, search, and recall is processed server-side for entity extraction and embedding. Your data lives in your SmartMemory workspace under your account.
 - The plugin stores a local mapping (`<plugin-data>/data.json`) of vault path → SmartMemory item ID and a content hash for re-ingest detection. No vault content is logged anywhere outside Obsidian and your SmartMemory account.
 - The plugin does not collect telemetry. On load it makes two background calls: `GET /auth/me` to find your default workspace (cloud mode, only when no workspace ID is set) and the status-bar connection probe (`GET /memory/list?limit=1`). Automatic ingest on save and on create and the hourly contradiction sweep are on by default and send note content or item IDs to the API. Inline suggestions call the API while you type once you turn them on. Each can be turned off in the plugin's settings.
@@ -71,33 +71,34 @@ explains that the note is empty. Folder summaries count empty notes as skipped.
 
 ## Compatibility
 
-- Obsidian **1.5.0** and above.
+- Obsidian **1.5.3** and above. Version 2.0.8 was tested in the real app on 1.5.3 (the oldest 1.5 desktop build Obsidian still publishes) and on 1.16.2.
+- A vault you open for the first time asks whether you trust its author. Choose "Trust author and enable plugins", otherwise Obsidian keeps every community plugin off.
 - Desktop and mobile (the plugin sets `isDesktopOnly: false`). Mobile is supported, but the graph pane uses more bandwidth than the rest.
 
 ## Build from source
 
-Use Node.js 22 or newer and npm. The default layout has this plugin,
+Use Node.js 24 (`.nvmrc`) and [pnpm](https://pnpm.io) 10. The default layout has this plugin,
 `smart-memory-sdk-js`, and `smart-memory-graph` as sibling git checkouts.
 Install dependencies in the SDK and graph first, then in this plugin:
 
 ```sh
-(cd ../smart-memory-sdk-js && npm install --ignore-scripts --no-package-lock)
-(cd ../smart-memory-graph && npm install --ignore-scripts --no-package-lock)
-npm install --ignore-scripts --no-package-lock
-npm run build
+(cd ../smart-memory-sdk-js && pnpm install --ignore-scripts --no-lockfile)
+(cd ../smart-memory-graph && pnpm install --ignore-scripts --no-lockfile)
+pnpm install --ignore-scripts --no-lockfile
+pnpm run build
 ```
 
 For an isolated plugin worktree, set `SMARTMEMORY_SDK_PATH` to the absolute
-SDK checkout path. npm's local dependency installation also needs explicit paths
-when the sibling checkouts are elsewhere:
+SDK checkout path. The two local dependencies are looked up beside the worktree,
+so link the checkouts there when they are elsewhere:
 
 ```sh
 export SMARTMEMORY_SDK_PATH=/absolute/path/to/smart-memory-sdk-js
 export SMARTMEMORY_BUILD_SCRATCH=/absolute/path/to/task/scratch
-npm install --ignore-scripts --no-package-lock --no-save \
-  "smartmemory-sdk-js@$SMARTMEMORY_SDK_PATH" \
-  "@smartmemory/graph@/absolute/path/to/smart-memory-graph"
-npm run build
+ln -s "$SMARTMEMORY_SDK_PATH" ../smart-memory-sdk-js
+ln -s /absolute/path/to/smart-memory-graph ../smart-memory-graph
+pnpm install --ignore-scripts --no-lockfile
+pnpm run build
 ```
 
 Every production build copies the SDK's tracked files and non-ignored untracked
@@ -129,8 +130,8 @@ or publish a release.
 
 ## Versioning and releases
 
-The plugin version equals the SmartMemory core release it ships with (2.0.6
-ships with core 2.0.6). Set it with `node scripts/set-version.mjs <x.y.z>`,
+The plugin is part of the SmartMemory 2.0 line and counts its own patch number
+(2.0.8 works with every 2.0 service). Set it with `node scripts/set-version.mjs <x.y.z>`,
 which updates `manifest.json`, `package.json` and `versions.json` together. The
 pre-commit hook runs `node scripts/set-version.mjs --check` and refuses a commit
 where the three disagree. Obsidian installs the GitHub release whose tag equals
@@ -141,7 +142,7 @@ At a SmartMemory release cut, after the version commit is on `main`:
 
 ```sh
 SMARTMEMORY_SDK_PATH=/path/to/clean/smart-memory-sdk-js \
-  scripts/release.sh 2.0.7 --notes release-notes.md   # add --dry-run to rehearse
+  scripts/release.sh 2.0.8 --notes release-notes.md   # add --dry-run to rehearse
 ```
 
 It refuses a version mismatch, an existing tag, a commit not on `origin/main`,

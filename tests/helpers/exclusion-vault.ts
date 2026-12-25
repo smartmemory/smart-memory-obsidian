@@ -22,6 +22,12 @@ export async function exclusionVault(excluded: boolean, path = 'Private/note.md'
 		entities: [{ name: 'Target' }],
 		neighbors: [{ item_id: 'entity-1', content: 'Target', link_type: 'CONTAINS_ENTITY' }],
 	};
+	/** What the 2.0 service answers to a save. */
+	const saveReceipt = {
+		schema_version: '1.1', subject: { kind: 'item_save', item_id: 'item-1' }, run_id: 'run_1',
+		status_url: '/memory/status/run_1', processing_stage: 'received', execution_state: 'queued', outcome: null,
+		terminal: false, result_availability: 'pending', status_version: 1, revision: 1,
+	};
 	const requests: Array<{ method: string; url: string; body: string }> = [];
 	const pending = new Set<Promise<unknown>>();
 	let missing = false;
@@ -37,7 +43,7 @@ export async function exclusionVault(excluded: boolean, path = 'Private/note.md'
 			return;
 		}
 		res.writeHead(200, { 'Content-Type': 'application/json' });
-		res.end(JSON.stringify(response));
+		res.end(JSON.stringify(req.method === 'POST' && req.url === '/memory/ingest' ? saveReceipt : response));
 	});
 	await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
 	const base = `http://127.0.0.1:${(server.address() as any).port}`;

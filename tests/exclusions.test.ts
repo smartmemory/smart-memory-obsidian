@@ -62,7 +62,8 @@ const paths: Array<{ name: string; api: boolean; rewrite: boolean; run: (h: Vaul
 	{ name: 'missing-reingest', api: true, rewrite: true, run: async h => {
 		h.plugin.mappingStore.setContentHash(h.file.path, hashContent('Target is mentioned in this private paragraph.\n'));
 		h.missing();
-		await h.service.ingestFile(h.file, { skipEnrichment: true });
+		// A note whose item is gone is uploaded again only when the user asks.
+		await h.service.ingestFile(h.file, { skipEnrichment: true, userInitiated: true });
 	} },
 	{ name: 'changed-reingest', api: true, rewrite: true, run: async h => {
 		h.map(); h.plugin.mappingStore.setContentHash(h.file.path, 'previous-content');
