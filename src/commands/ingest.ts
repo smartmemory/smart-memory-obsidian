@@ -2,6 +2,7 @@ import { Notice, TFile, TFolder } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
 import { handleQuotaError } from '../util/quota-errors';
 import { isPathExcluded } from '../util/exclusions';
+import { isOutsideVault } from '../util/external-file';
 
 export function registerIngestCommands(plugin: SmartMemoryPlugin): void {
 	plugin.addCommand({
@@ -13,6 +14,7 @@ export function registerIngestCommands(plugin: SmartMemoryPlugin): void {
 				new Notice('SmartMemory: no active note');
 				return;
 			}
+			if (isOutsideVault(file)) return;
 			if (!plugin.ingestService) {
 				new Notice('SmartMemory: not connected');
 				return;
@@ -71,6 +73,7 @@ export function registerIngestCommands(plugin: SmartMemoryPlugin): void {
 				new Notice('SmartMemory: no active note');
 				return;
 			}
+			if (isOutsideVault(file)) return;
 			if (!plugin.ingestService) {
 				new Notice('SmartMemory: not connected');
 				return;

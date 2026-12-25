@@ -65,6 +65,9 @@ if (HE && !(HE.prototype as any).__sm_obsidian_polyfilled) {
 		if (typeof on === 'boolean') (this as HTMLElement).classList.toggle(cls, on);
 		else (this as HTMLElement).classList.toggle(cls);
 	};
+	HE.prototype.setCssProps = function (props: Record<string, string>): void {
+		for (const [k, v] of Object.entries(props)) (this as HTMLElement).style.setProperty(k, v);
+	};
 	HE.prototype.setText = function (text: string): void {
 		(this as HTMLElement).textContent = text;
 	};
@@ -121,11 +124,11 @@ export class PluginSettingTab {
 
 /**
  * ItemView stub with a real two-child containerEl (header + content),
- * matching what Obsidian's runtime provides. The panel base reads
- * `this.containerEl.children[1]` so two children must exist.
+ * matching what Obsidian's runtime provides; `contentEl` is the second.
  */
 export class ItemView {
 	containerEl: HTMLElement;
+	contentEl: HTMLElement;
 	leaf: any;
 	private _registeredEvents: any[] = [];
 
@@ -134,7 +137,7 @@ export class ItemView {
 		this.containerEl = document.createElement('div');
 		// children[0] = header, children[1] = content (Obsidian convention).
 		this.containerEl.appendChild(document.createElement('div'));
-		this.containerEl.appendChild(document.createElement('div'));
+		this.contentEl = this.containerEl.appendChild(document.createElement('div'));
 	}
 
 	getViewType(): string { return ''; }
@@ -173,6 +176,14 @@ export class TFile extends TAbstractFile {
 	extension: string = 'md';
 	parent: TFolder | null = null;
 	basename: string = '';
+}
+
+/** Notes outside the vault, Obsidian 1.14.4 and later. */
+export class TExternalFile extends TFile {}
+
+/** The stand-in behaves like the current app. */
+export function requireApiVersion(_version: string): boolean {
+	return true;
 }
 
 export class TFolder {

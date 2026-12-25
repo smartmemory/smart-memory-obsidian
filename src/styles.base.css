@@ -31,6 +31,22 @@
 	font-size: 0.75em;
 }
 
+.smartmemory-status-dot.is-connected {
+	color: green;
+}
+
+.smartmemory-status-dot.is-disconnected {
+	color: red;
+}
+
+.smartmemory-status-dot.is-syncing {
+	color: orange;
+}
+
+.smartmemory-onboarding-hidden {
+	display: none;
+}
+
 .smartmemory-status-text {
 	color: var(--text-muted);
 	font-size: 0.85em;
@@ -43,6 +59,8 @@
 
 .smartmemory-status-menu {
 	position: fixed;
+	bottom: var(--smartmemory-menu-bottom);
+	right: var(--smartmemory-menu-right);
 	background-color: var(--background-secondary);
 	border: 1px solid var(--background-modifier-border);
 	border-radius: 6px;

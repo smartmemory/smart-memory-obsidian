@@ -4,8 +4,6 @@ import { createRoot, type Root } from 'react-dom/client';
 import { GraphExplorer } from '@smartmemory/graph';
 import { createSDKAdapter } from '@smartmemory/graph/src/adapters/sdkAdapter';
 import type SmartMemoryPlugin from '../main';
-import { readSmartMemoryId } from '../bridge/frontmatter';
-import { resourceWorkspace } from '../bridge/resource-workspace';
 
 export const GRAPH_VIEW_TYPE = 'smartmemory-graph';
 
@@ -25,6 +23,13 @@ export class GraphView extends ItemView {
 	private plugin: SmartMemoryPlugin;
 	private rootEl: HTMLElement | null = null;
 	private reactRoot: Root | null = null;
+	/** GraphExplorer loads the whole graph for every new adapter, so one is kept per client. */
+	private adapter: ReturnType<typeof createSDKAdapter> | null = null;
+	private adapterClient: SmartMemoryPlugin['client'] = null;
+	/** GraphExplorer reloads in the background when this changes. */
+	private refreshSignal = 0;
+	/** The plugin's graphRevision at the last load. */
+	private loadedRevision = 0;
 
 	constructor(leaf: WorkspaceLeaf, plugin: SmartMemoryPlugin) {
 		super(leaf);
@@ -36,7 +41,7 @@ export class GraphView extends ItemView {
 	getIcon(): string { return 'git-branch'; }
 
 	async onOpen(): Promise<void> {
-		this.rootEl = this.containerEl.children[1] as HTMLElement;
+		this.rootEl = this.contentEl;
 		this.rootEl.empty();
 		// Tailwind utilities ship under .smartmemory-graph-view; the wrapper
 		// is required for the GraphExplorer subtree to pick them up.
@@ -46,11 +51,14 @@ export class GraphView extends ItemView {
 		const mount = this.rootEl.createDiv({ cls: 'smartmemory-graph-mount' });
 
 		this.reactRoot = createRoot(mount);
+		this.loadedRevision = this.plugin.graphRevision;
 		this.render();
 
-		// Re-render on active-leaf-change so the focus node tracks the user.
+		// On a note switch, reload only when a note was saved since the last load.
 		this.registerEvent(
-			this.plugin.app.workspace.on('active-leaf-change', () => this.render()),
+			this.plugin.app.workspace.on('active-leaf-change', () => {
+				if (this.plugin.graphRevision !== this.loadedRevision) this.refresh();
+			}),
 		);
 
 		// Re-render when Obsidian's color scheme toggles. `css-change` fires
@@ -83,8 +91,9 @@ export class GraphView extends ItemView {
 		mode: 'dark' | 'light';
 		palette: { edge: string; label: string; labelOutline: string; selectionBorder: string };
 	} {
-		const isDark = document.body.classList.contains('theme-dark');
-		const cs = getComputedStyle(document.body);
+		const body = this.containerEl.ownerDocument.body;
+		const isDark = body.classList.contains('theme-dark');
+		const cs = getComputedStyle(body);
 		const cssVar = (name: string, fallback: string): string => {
 			const v = cs.getPropertyValue(name).trim();
 			return v || fallback;
@@ -106,13 +115,14 @@ export class GraphView extends ItemView {
 	}
 
 	/**
-	 * Public re-render hook. Called after a connection/mode change so the
-	 * graph re-fetches against the new client instead of showing stale state
-	 * until the next active-leaf-change. DIST-OBSIDIAN-LITE-PARITY-1.
-	 * render() rebuilds the SDK adapter, so GraphExplorer's useGraphData
-	 * effect re-runs and refetches.
+	 * Load the graph again. Called after a connection/mode change
+	 * (DIST-OBSIDIAN-LITE-PARITY-1) and after saved notes. A new client gets a
+	 * new adapter, which loads by itself; the same client reloads in the
+	 * background and keeps the graph on screen.
 	 */
 	refresh(): void {
+		this.loadedRevision = this.plugin.graphRevision;
+		if (this.plugin.client === this.adapterClient) this.refreshSignal += 1;
 		this.render();
 	}
 
@@ -128,14 +138,17 @@ export class GraphView extends ItemView {
 			return;
 		}
 
-		// @smartmemory/graph carries its own SDK declaration copy; runtime
-		// clients are compatible even though the duplicate nominal types drift.
-		const adapter = createSDKAdapter(client as any);
-		const focusId = this.resolveFocusId();
+		if (!this.adapter || this.adapterClient !== client) {
+			// @smartmemory/graph carries its own SDK declaration copy; runtime
+			// clients are compatible even though the duplicate nominal types drift.
+			this.adapter = createSDKAdapter(client as any);
+			this.adapterClient = client;
+		}
 
 		this.reactRoot.render(
 			createElement(GraphExplorer, {
-				adapter,
+				adapter: this.adapter,
+				refreshSignal: this.refreshSignal,
 				theme: this.resolveTheme(),
 				// Hide the OriginLegend overlay in Obsidian — the panel
 				// floats over the canvas and crowds the relatively narrow
@@ -156,20 +169,7 @@ export class GraphView extends ItemView {
 				// later iteration. For now the component falls back to plain
 				// HTTP fetch via the adapter.
 				className: 'h-full w-full',
-				// Pass focusId via URL state would be ideal; for v1 we leave
-				// it unset and let the user search/click into the graph.
-				// (focusId integration tracked as a follow-up — see CHANGELOG.)
 			} as any),
-		);
-		void focusId; // referenced for future hookup
-	}
-
-	private resolveFocusId(): string | null {
-		const file = this.plugin.app.workspace.getActiveFile();
-		if (!file) return null;
-		return (
-			this.plugin.mappingStore.getMemoryId(file.path)
-			?? readSmartMemoryId(this.plugin.app, file, resourceWorkspace(this.plugin.settings))
 		);
 	}
 

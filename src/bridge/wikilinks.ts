@@ -106,6 +106,12 @@ function escapeRegex(s: string): string {
 	return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** True when the character just before `pos` belongs to a word. */
+function startsInsideWord(text: string, pos: number): boolean {
+	const before = Array.from(text.slice(Math.max(0, pos - 2), pos)).pop();
+	return before !== undefined && /[\p{L}\p{N}_]/u.test(before);
+}
+
 export function findEntityMentions(
 	text: string,
 	candidates: EntityCandidate[],
@@ -117,10 +123,17 @@ export function findEntityMentions(
 
 	for (const candidate of candidates) {
 		if (!candidate.name) continue;
-		// \b doesn't work well with non-ASCII; use look-around for word boundaries
-		const re = new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegex(candidate.name)}(?![\\p{L}\\p{N}_])`, 'giu');
+		// \b doesn't work well with non-ASCII, so word boundaries are checked by
+		// hand: after the name in the pattern, before it in startsInsideWord (a
+		// lookbehind would break the plugin on iOS before 16.4).
+		const re = new RegExp(`${escapeRegex(candidate.name)}(?![\\p{L}\\p{N}_])`, 'giu');
 		let match: RegExpExecArray | null;
 		while ((match = re.exec(text)) !== null) {
+			if (startsInsideWord(text, match.index)) {
+				// Try again one character on, as the pattern itself would.
+				re.lastIndex = match.index + (text.codePointAt(match.index)! > 0xffff ? 2 : 1);
+				continue;
+			}
 			if (isInExcludedRegion(match.index, excluded)) continue;
 			proposals.push({
 				entityName: candidate.name,

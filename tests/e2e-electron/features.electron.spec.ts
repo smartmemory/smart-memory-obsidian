@@ -125,7 +125,7 @@ test.describe('graph', () => {
 		backend: { items: [item('mem-one', 'One', ['Bluebird', 'Heron']), item('mem-two', 'Two', ['Bluebird'])] },
 	});
 
-	test('the pane draws the graph and does not load it again on a note switch', async ({ obsidian }) => {
+	test('the pane draws the graph and loads it again only after a save', async ({ obsidian }) => {
 		const loads = () => obsidian.mockRequests.filter((r) => r.path === '/memory/graph/full').length;
 		await obsidian.openNote('Plain Note.md');
 		await obsidian.page.evaluate(async () => {
@@ -156,6 +156,17 @@ test.describe('graph', () => {
 			await obsidian.page.waitForTimeout(400);
 		}
 		expect(loads(), 'loads of the full graph after three note switches').toBe(before);
+
+		await obsidian.runCommand('ingest-current-note');
+		await expect.poll(() => saves(obsidian.mockRequests)).toBe(1);
+		await obsidian.page.waitForTimeout(1_000);
+		await obsidian.openNote('Link Target.md');
+		await expect.poll(loads, { message: 'a load after a save and a note switch' }).toBeGreaterThan(before);
+		await obsidian.page.waitForTimeout(1_000);
+		const afterSave = loads();
+		await obsidian.openNote('Lineage Source.md');
+		await obsidian.page.waitForTimeout(1_000);
+		expect(loads(), 'no more loads without another save').toBe(afterSave);
 	});
 });
 
@@ -213,7 +224,9 @@ test.describe('start of the app', () => {
 		await obsidian.page.waitForTimeout(4_000);
 		expect(obsidian.mockRequests.filter((r) => r.path === '/memory/ingest').map((r) => r.body?.context?.source_path)).toEqual([]);
 
-		await obsidian.page.evaluate(() => (window as any).app.vault.create('New.md', 'A note made by the user.'));
+		await obsidian.page.evaluate(async () => {
+			await (window as any).app.vault.create('New.md', 'A note made by the user.');
+		});
 		await expect.poll(() => saves(obsidian.mockRequests)).toBe(1);
 	});
 });

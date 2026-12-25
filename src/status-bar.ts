@@ -19,7 +19,7 @@ export class StatusBarController {
 	/** The document-level outside-click dismiss listener, while a menu is open. */
 	private dismissHandler: ((evt: MouseEvent) => void) | null = null;
 	/** Pending setTimeout that arms the dismiss listener, so dispose can cancel it. */
-	private menuTimer: ReturnType<typeof setTimeout> | null = null;
+	private menuTimer: number | null = null;
 
 	constructor(el: HTMLElement) {
 		this.el = el;
@@ -42,14 +42,19 @@ export class StatusBarController {
 	/** Remove the popup menu, its document listener, and any pending arm timer. */
 	private closeMenu(): void {
 		if (this.menuTimer !== null) {
-			clearTimeout(this.menuTimer);
+			window.clearTimeout(this.menuTimer);
 			this.menuTimer = null;
 		}
-		document.querySelector('.smartmemory-status-menu')?.remove();
+		this.doc.querySelector('.smartmemory-status-menu')?.remove();
 		if (this.dismissHandler) {
-			document.removeEventListener('click', this.dismissHandler, true);
+			this.doc.removeEventListener('click', this.dismissHandler, true);
 			this.dismissHandler = null;
 		}
+	}
+
+	/** The document the status bar lives in. */
+	private get doc(): Document {
+		return this.el.ownerDocument;
 	}
 
 	setActions(actions: StatusBarActions): void {
@@ -76,7 +81,7 @@ export class StatusBarController {
 		// Simple toggle menu rendered as a popup attached to the status bar.
 		// We avoid Obsidian's Menu API here to keep the footprint small;
 		// host plugin can wire actions in via setActions().
-		const existing = document.querySelector('.smartmemory-status-menu');
+		const existing = this.doc.querySelector('.smartmemory-status-menu');
 		if (existing) {
 			// Toggle off — and remove the dismiss listener/timer too, not just
 			// the element, so a re-open doesn't accumulate dangling listeners.
@@ -84,10 +89,12 @@ export class StatusBarController {
 			return;
 		}
 
-		const menu = document.body.createDiv({ cls: 'smartmemory-status-menu' });
+		const menu = this.doc.body.createDiv({ cls: 'smartmemory-status-menu' });
 		const rect = this.el.getBoundingClientRect();
-		menu.style.bottom = `${window.innerHeight - rect.top + 4}px`;
-		menu.style.right = `${window.innerWidth - rect.right}px`;
+		menu.setCssProps({
+			'--smartmemory-menu-bottom': `${window.innerHeight - rect.top + 4}px`,
+			'--smartmemory-menu-right': `${window.innerWidth - rect.right}px`,
+		});
 
 		const addItem = (label: string, fn?: () => void) => {
 			if (!fn) return;
@@ -115,9 +122,9 @@ export class StatusBarController {
 			}
 		};
 		this.dismissHandler = dismiss;
-		this.menuTimer = setTimeout(() => {
+		this.menuTimer = window.setTimeout(() => {
 			this.menuTimer = null;
-			document.addEventListener('click', dismiss, true);
+			this.doc.addEventListener('click', dismiss, true);
 		}, 0);
 	}
 
@@ -126,14 +133,7 @@ export class StatusBarController {
 		this.el.setAttribute('role', 'button');
 		this.el.setAttribute('tabindex', '0');
 
-		const dotColor = {
-			connected: 'green',
-			disconnected: 'red',
-			syncing: 'orange',
-		}[this.status];
-
-		const dot = this.el.createSpan({ cls: 'smartmemory-status-dot' });
-		dot.style.color = dotColor;
+		const dot = this.el.createSpan({ cls: `smartmemory-status-dot is-${this.status}` });
 		dot.setText('●');
 		// Color is the visual signal but screen readers need text
 		dot.setAttribute('aria-label', `SmartMemory ${this.status}`);

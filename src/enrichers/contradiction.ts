@@ -17,7 +17,7 @@ const BANNER_CLASS = 'smartmemory-contradiction-banner';
 export class ContradictionBanner {
 	private plugin: SmartMemoryPlugin;
 	private checkSeq = 0;
-	private sweepHandle: ReturnType<typeof setInterval> | null = null;
+	private sweepHandle: number | null = null;
 
 	constructor(plugin: SmartMemoryPlugin) {
 		this.plugin = plugin;
@@ -37,12 +37,12 @@ export class ContradictionBanner {
 		// Periodic sweep for the active leaf — catches server-side supersession
 		// events that the user wouldn't otherwise see until reopening the note.
 		const intervalMs = Math.max(60_000, this.plugin.settings.contradictionSweepIntervalMin * 60_000);
-		this.sweepHandle = setInterval(() => {
+		this.sweepHandle = window.setInterval(() => {
 			void this.checkActive();
 		}, intervalMs);
 		this.plugin.register(() => {
 			if (this.sweepHandle) {
-				clearInterval(this.sweepHandle);
+				window.clearInterval(this.sweepHandle);
 				this.sweepHandle = null;
 			}
 		});

@@ -139,6 +139,27 @@ describe('findEntityMentions', () => {
 	});
 });
 
+describe('findEntityMentions word starts', () => {
+	const starts = (text: string, name: string) =>
+		findEntityMentions(text, [{ name, target: 'T.md' }]).map((p) => p.start);
+
+	it('skips a name inside a word and finds the next one', () => {
+		expect(starts('bobcat cat_cat cat', 'cat')).toEqual([15]);
+		expect(starts('École cole', 'cole')).toEqual([6]);
+	});
+
+	it('finds a match that starts inside a skipped one', () => {
+		// "a a" at 1 starts inside the word "xa"; the one at 3 does not.
+		expect(starts('xa a a', 'a a')).toEqual([3]);
+	});
+
+	it('reads letters outside the basic plane as letters', () => {
+		// U+20000 is one letter made of two UTF-16 units.
+		expect(starts('\u{20000}cat cat', 'cat')).toEqual([6]);
+		expect(starts('x\u{20000} \u{20000}', '\u{20000}')).toEqual([4]);
+	});
+});
+
 describe('applyLinkInsertions', () => {
 	it('wraps the matched text in a standard markdown link', () => {
 		const text = 'Isaac Asimov wrote books.';

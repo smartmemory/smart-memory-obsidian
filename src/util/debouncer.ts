@@ -3,7 +3,7 @@
  * different keys have independent timers.
  */
 export class KeyedDebouncer<K> {
-	private timers = new Map<K, ReturnType<typeof setTimeout>>();
+	private timers = new Map<K, number>();
 
 	constructor(private delayMs: number) {}
 
@@ -13,8 +13,8 @@ export class KeyedDebouncer<K> {
 
 	schedule(key: K, fn: () => void): void {
 		const existing = this.timers.get(key);
-		if (existing !== undefined) clearTimeout(existing);
-		const t = setTimeout(() => {
+		if (existing !== undefined) window.clearTimeout(existing);
+		const t = window.setTimeout(() => {
 			this.timers.delete(key);
 			fn();
 		}, this.delayMs);
@@ -24,13 +24,13 @@ export class KeyedDebouncer<K> {
 	cancel(key: K): void {
 		const existing = this.timers.get(key);
 		if (existing !== undefined) {
-			clearTimeout(existing);
+			window.clearTimeout(existing);
 			this.timers.delete(key);
 		}
 	}
 
 	cancelAll(): void {
-		for (const t of this.timers.values()) clearTimeout(t);
+		for (const t of this.timers.values()) window.clearTimeout(t);
 		this.timers.clear();
 	}
 }

@@ -36,7 +36,7 @@ export class SuggestionEngine {
 	private getSearch: () => SearchService | null;
 	private settings: SmartMemorySettings;
 	private onSuggestions: (results: SearchResult[], query: string) => void;
-	private debounceTimer: ReturnType<typeof setTimeout> | null = null;
+	private debounceTimer: number | null = null;
 	private requestSeq = 0;
 
 	constructor(cfg: SuggestionEngineConfig) {
@@ -51,7 +51,7 @@ export class SuggestionEngine {
 
 	queryDebounced(text: string, canQuery: () => boolean = () => true): void {
 		if (!this.settings.inlineSuggestionsEnabled) return;
-		if (this.debounceTimer !== null) clearTimeout(this.debounceTimer);
+		if (this.debounceTimer !== null) window.clearTimeout(this.debounceTimer);
 
 		const trimmed = text.trim();
 		if (trimmed.length < MIN_QUERY_LENGTH) {
@@ -66,7 +66,7 @@ export class SuggestionEngine {
 		}
 
 		const delay = frequencyToDelayMs(this.settings.suggestionFrequency);
-		this.debounceTimer = setTimeout(() => {
+		this.debounceTimer = window.setTimeout(() => {
 			this.debounceTimer = null;
 			if (!canQuery()) return;
 			void this.runQuery(trimmed);
@@ -75,7 +75,7 @@ export class SuggestionEngine {
 
 	cancel(): void {
 		if (this.debounceTimer !== null) {
-			clearTimeout(this.debounceTimer);
+			window.clearTimeout(this.debounceTimer);
 			this.debounceTimer = null;
 		}
 		// Bump seq so any in-flight result is discarded

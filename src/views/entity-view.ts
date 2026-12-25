@@ -26,7 +26,7 @@ export class EntityView extends ItemView {
 	getIcon(): string { return 'tag'; }
 
 	async onOpen(): Promise<void> {
-		this.rootEl = this.containerEl.children[1] as HTMLElement;
+		this.rootEl = this.contentEl;
 		this.rootEl.empty();
 		this.rootEl.addClass('smartmemory-entity-view');
 		await this.refresh();

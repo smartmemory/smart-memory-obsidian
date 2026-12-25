@@ -13,7 +13,7 @@ export class SearchView extends ItemView {
 	private memoryTypeEl: HTMLSelectElement | null = null;
 	private originEl: HTMLInputElement | null = null;
 	private entityEl: HTMLInputElement | null = null;
-	private debounceTimer: ReturnType<typeof setTimeout> | null = null;
+	private debounceTimer: number | null = null;
 	private requestSeq = 0;
 
 	constructor(leaf: WorkspaceLeaf, plugin: SmartMemoryPlugin) {
@@ -26,7 +26,7 @@ export class SearchView extends ItemView {
 	getIcon(): string { return 'search'; }
 
 	async onOpen(): Promise<void> {
-		const root = this.containerEl.children[1] as HTMLElement;
+		const root = this.contentEl;
 		root.empty();
 		root.addClass('smartmemory-search-view');
 
@@ -75,12 +75,12 @@ export class SearchView extends ItemView {
 	}
 
 	async onClose(): Promise<void> {
-		if (this.debounceTimer !== null) clearTimeout(this.debounceTimer);
+		if (this.debounceTimer !== null) window.clearTimeout(this.debounceTimer);
 	}
 
 	private onQueryChange(): void {
-		if (this.debounceTimer !== null) clearTimeout(this.debounceTimer);
-		this.debounceTimer = setTimeout(() => {
+		if (this.debounceTimer !== null) window.clearTimeout(this.debounceTimer);
+		this.debounceTimer = window.setTimeout(() => {
 			void this.runSearch();
 		}, 300);
 	}

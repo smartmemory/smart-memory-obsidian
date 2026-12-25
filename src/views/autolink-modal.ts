@@ -93,25 +93,33 @@ export class AutolinkModal extends Modal {
 		}
 
 		try {
-			// Verify the note hasn't changed since the modal opened.
-			// Offsets in `accepted` are relative to `originalText`; if the file
-			// was edited externally (auto-ingest re-enriching frontmatter, user
-			// typing, sync, etc.), applying our patch would clobber their edits.
-			const current = await this.app.vault.read(this.file);
-			if (current !== this.originalText) {
+			// Vault.process reads and writes in one step, so nothing can edit the
+			// note between the check below and our write.
+			let outcome: 'written' | 'changed' | 'excluded' = 'written';
+			await this.app.vault.process(this.file, (current) => {
+				// Offsets in `accepted` are relative to `originalText`; if the file
+				// was edited since the modal opened (auto-ingest re-enriching
+				// frontmatter, user typing, sync, etc.), applying our patch would
+				// clobber those edits.
+				if (current !== this.originalText) {
+					outcome = 'changed';
+					return current;
+				}
+				// Targets are relative Markdown paths. Resolve them against the source
+				// directory before checking current settings, including after the read.
+				const directory = this.file.path.split('/').slice(0, -1).join('/');
+				accepted = accepted.filter(p => !isPathExcluded(`${directory}/${p.target}`, this.plugin.settings, 'autolink-target', true));
+				if (accepted.length === 0 || isPathExcluded(this.file.path, this.plugin.settings, 'autolink-apply', true)) {
+					outcome = 'excluded';
+					return current;
+				}
+				return applyLinkInsertions(current, accepted);
+			});
+			if ((outcome as string) === 'changed') {
 				new Notice('SmartMemory: note changed since auto-link preview. Aborted to prevent data loss.');
-				this.close();
 				return;
 			}
-
-			// Targets are relative Markdown paths. Resolve them against the source
-			// directory before checking current settings, including after the read.
-			const directory = this.file.path.split('/').slice(0, -1).join('/');
-			accepted = accepted.filter(p => !isPathExcluded(`${directory}/${p.target}`, this.plugin.settings, 'autolink-target', true));
-			if (accepted.length === 0) return;
-			const newText = applyLinkInsertions(this.originalText, accepted);
-			if (isPathExcluded(this.file.path, this.plugin.settings, 'autolink-apply', true)) return;
-			await this.app.vault.modify(this.file, newText);
+			if ((outcome as string) === 'excluded') return;
 			if (isPathExcluded(this.file.path, this.plugin.settings, 'autolink-apply', true)) return;
 			const newEdges = typedEdgesFromLinkProposals(accepted);
 			try {

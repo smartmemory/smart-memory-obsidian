@@ -1,4 +1,4 @@
-import { App, PluginSettingTab, Setting, Notice } from 'obsidian';
+import { App, PluginSettingTab, Setting, Notice, requireApiVersion } from 'obsidian';
 import type SmartMemoryPlugin from './main';
 import { LITE_DAEMON_URL, LITE_API_URL_DESC } from './types';
 
@@ -6,7 +6,7 @@ const TEXT_DEBOUNCE_MS = 500;
 
 export class SmartMemorySettingTab extends PluginSettingTab {
 	plugin: SmartMemoryPlugin;
-	private saveTimer: ReturnType<typeof setTimeout> | null = null;
+	private saveTimer: number | null = null;
 	/** Tracks an in-flight saveSettings() launched by the debounce timer
 	 *  so flushPendingSave() can wait for it to complete before testing. */
 	private inFlightSave: Promise<void> | null = null;
@@ -22,7 +22,7 @@ export class SmartMemorySettingTab extends PluginSettingTab {
 		// so a concurrent flush can await it, and catch failures so a rejected
 		// save doesn't surface as an unhandled rejection.
 		if (this.saveTimer !== null) {
-			clearTimeout(this.saveTimer);
+			window.clearTimeout(this.saveTimer);
 			this.saveTimer = null;
 			this.inFlightSave = this.plugin.saveSettings()
 				.catch((err) => {
@@ -35,8 +35,8 @@ export class SmartMemorySettingTab extends PluginSettingTab {
 	}
 
 	private debouncedSave(): void {
-		if (this.saveTimer !== null) clearTimeout(this.saveTimer);
-		this.saveTimer = setTimeout(() => {
+		if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
+		this.saveTimer = window.setTimeout(() => {
 			this.saveTimer = null;
 			this.inFlightSave = this.plugin.saveSettings().finally(() => {
 				this.inFlightSave = null;
@@ -47,7 +47,7 @@ export class SmartMemorySettingTab extends PluginSettingTab {
 	private async flushPendingSave(): Promise<void> {
 		// Case 1: a debounce timer is queued — fire it now and await
 		if (this.saveTimer !== null) {
-			clearTimeout(this.saveTimer);
+			window.clearTimeout(this.saveTimer);
 			this.saveTimer = null;
 			this.inFlightSave = this.plugin.saveSettings().finally(() => {
 				this.inFlightSave = null;
@@ -245,14 +245,17 @@ export class SmartMemorySettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName('Default hops')
 			.setDesc('Default neighborhood depth for the graph pane')
-			.addSlider(s => s
-				.setLimits(1, 3, 1)
-				.setValue(this.plugin.settings.graphDefaultHops)
-				.setDynamicTooltip()
-				.onChange(async (v) => {
-					this.plugin.settings.graphDefaultHops = v;
-					await this.plugin.saveSettings();
-				}));
+			.addSlider(s => {
+				s.setLimits(1, 3, 1)
+					.setValue(this.plugin.settings.graphDefaultHops)
+					.onChange(async (v) => {
+						this.plugin.settings.graphDefaultHops = v;
+						await this.plugin.saveSettings();
+					});
+				// Obsidian 1.13.1 shows the value on every slider by itself and
+				// deprecates this call; older apps still need it.
+				if (!requireApiVersion('1.13.1')) s.setDynamicTooltip();
+			});
 
 		new Setting(containerEl)
 			.setName('Max nodes')

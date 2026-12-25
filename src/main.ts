@@ -58,6 +58,8 @@ export default class SmartMemoryPlugin extends Plugin {
 	capabilities: HealthCapabilities | null = null;
 	/** Increments each time the client is reinitialized; used to discard stale async results. */
 	private clientGeneration = 0;
+	/** Goes up when a note was saved or enriched; an open graph pane reloads when it moved. */
+	graphRevision = 0;
 	/** Tail of pending saveData() calls; new writes chain off it so we never
 	 *  have two saveData() in flight against the same blob. */
 	private writeTail: Promise<void> = Promise.resolve();
@@ -87,8 +89,14 @@ export default class SmartMemoryPlugin extends Plugin {
 		this.inlineSuggestions = new InlineSuggestions(this);
 		this.inlineSuggestions.start();
 
-		this.vaultEvents = new VaultEvents(this);
-		this.vaultEvents.register();
+		// Obsidian fires `create` for every note while it opens a vault. Listening
+		// only from onLayoutReady keeps opening a vault from uploading all of it.
+		const vaultEvents = new VaultEvents(this);
+		this.vaultEvents = vaultEvents;
+		this.app.workspace.onLayoutReady(() => {
+			// The plugin may have been switched off before the layout was ready.
+			if (this.vaultEvents === vaultEvents) vaultEvents.register();
+		});
 
 		// First-launch onboarding (deferred so workspace is ready)
 		if (!this.settings.hasCompletedOnboarding) {
@@ -159,13 +167,6 @@ export default class SmartMemoryPlugin extends Plugin {
 				for (const leaf of this.app.workspace.getLeavesOfType(ENTITY_VIEW_TYPE)) {
 					const view = leaf.view;
 					if (view instanceof EntityView) void view.refresh();
-				}
-				for (const leaf of this.app.workspace.getLeavesOfType(GRAPH_VIEW_TYPE)) {
-					const view = leaf.view;
-					if (view instanceof GraphView) {
-					// GraphExplorer subscribes to its own focus state — the
-					// view re-renders on active-leaf-change internally.
-				}
 				}
 			})
 		);
@@ -308,9 +309,11 @@ export default class SmartMemoryPlugin extends Plugin {
 				if (event.type === 'batch-progress') {
 					this.statusBar?.setStatus('syncing');
 				} else if (event.type === 'ingest-complete') {
+					this.graphRevision += 1;
 					this.statusBar?.setLastSync(new Date());
 					showFirstIngestTour(this);
 				} else if (event.type === 'enrichment-complete') {
+					this.graphRevision += 1;
 					this.statusBar?.setLastSync(new Date());
 				} else if (event.type === 'enrichment-timeout') {
 					this.surfaceEnrichmentTimeout(event.path);
@@ -505,8 +508,26 @@ export default class SmartMemoryPlugin extends Plugin {
 		}
 	}
 
+	/**
+	 * data.json was changed by something other than this app (Obsidian Sync,
+	 * another device). Take over the settings; the note mappings stay the ones
+	 * in memory, which a running ingest may be writing to.
+	 */
+	async onExternalSettingsChange(): Promise<void> {
+		const data = (await this.loadData()) as PluginData | null;
+		if (!data?.settings) return;
+		const next: SmartMemorySettings = { ...this.settings, ...data.settings };
+		if (JSON.stringify(next) === JSON.stringify(this.settings)) return;
+		this.settings = next;
+		this.applySettings();
+	}
+
 	async saveSettings(): Promise<void> {
 		await this.serializedSave();
+		this.applySettings();
+	}
+
+	private applySettings(): void {
 		// Reinitialize client when settings change (auth, URL, workspace)
 		this.initClient();
 		// Forward to runtime singletons

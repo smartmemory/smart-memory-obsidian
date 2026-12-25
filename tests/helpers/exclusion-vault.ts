@@ -83,6 +83,12 @@ export async function exclusionVault(excluded: boolean, path = 'Private/note.md'
 			on: (event: string, callback: any) => { handlers.set(event, callback); },
 			read: async (f: TFile) => read(f), getMarkdownFiles: () => files,
 			modify: async (f: TFile, text: string) => { writes++; put(f.path, text); },
+			process: async (f: TFile, fn: (data: string) => string) => {
+				const before = await app.vault.read(f);
+				const after = fn(before);
+				if (after !== before) await app.vault.modify(f, after);
+				return after;
+			},
 			getAbstractFileByPath: (p: string) => files.find(f => f.path === p) || null,
 			createFolder: async (p: string) => { mkdirSync(diskPath(p), { recursive: true }); },
 			create: async (p: string, text: string) => {

@@ -62,8 +62,8 @@ export class OnboardingModal extends Modal {
 
 		const togglePaths = () => {
 			const isLiteSelected = liteInput.checked;
-			cloudPaths.style.display = isLiteSelected ? 'none' : '';
-			litePath.style.display = isLiteSelected ? '' : 'none';
+			cloudPaths.toggleClass('smartmemory-onboarding-hidden', isLiteSelected);
+			litePath.toggleClass('smartmemory-onboarding-hidden', !isLiteSelected);
 		};
 		cloudInput.addEventListener('change', togglePaths);
 		liteInput.addEventListener('change', togglePaths);
