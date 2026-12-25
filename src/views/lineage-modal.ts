@@ -1,5 +1,6 @@
-import { App, Modal, TFile, Notice } from 'obsidian';
+import { App, Modal, Notice } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
+import { openNote } from '../util/open-note';
 import { isPathExcluded } from '../util/exclusions';
 
 export class LineageModal extends Modal {
@@ -30,8 +31,8 @@ export class LineageModal extends Modal {
 		}
 
 		try {
-			const result: any = await client.memories.getLineage(this.itemId);
-			const chain: any[] = Array.isArray(result?.lineage) ? result.lineage : [];
+			const result = await client.memories.getLineage(this.itemId);
+			const chain = Array.isArray(result?.lineage) ? result.lineage : [];
 			body.empty();
 
 			if (chain.length === 0) {
@@ -60,14 +61,11 @@ export class LineageModal extends Modal {
 				const filePath = this.plugin.mappingStore.getFilePath(item.item_id);
 				if (filePath) {
 					const link = li.createEl('a', { text: 'Open vault note' });
-					link.addEventListener('click', async () => {
-						const file = this.app.vault.getAbstractFileByPath(filePath);
-						if (file instanceof TFile) {
-							await this.app.workspace.getLeaf().openFile(file);
-							this.close();
-						} else {
-							new Notice('SmartMemory: vault note no longer exists');
-						}
+					link.addEventListener('click', () => {
+						void openNote(this.app, filePath).then((opened) => {
+							if (opened) this.close();
+							else new Notice('SmartMemory: vault note no longer exists');
+						});
 					});
 				}
 			}

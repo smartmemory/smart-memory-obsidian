@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { resolve, dirname } from 'node:path';
 import { createServer } from 'node:http';
-import { load, dump } from 'js-yaml';
+import { parse as load, stringify as dump } from 'yaml';
 import { MarkdownView, TFile, TFolder } from 'obsidian';
 import { SmartMemoryClient } from '@smartmemory/sdk-js/core';
 import SmartMemoryPlugin from '../../src/main';

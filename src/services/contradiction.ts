@@ -29,12 +29,12 @@ export class ContradictionService {
 
 	async checkSupersession(itemId: string): Promise<SupersessionFinding | null> {
 		try {
-			const result: any = await (this.client.memories as any).getNeighbors(itemId);
-			const neighbors: any[] = Array.isArray(result?.neighbors) ? result.neighbors : [];
+			const result = await this.client.memories.getNeighbors(itemId);
+			const neighbors = Array.isArray(result?.neighbors) ? result.neighbors : [];
 
 			for (const n of neighbors) {
-				const linkType = String(n?.link_type || '').toUpperCase();
-				const direction = String(n?.direction || '').toLowerCase();
+				const linkType = (n?.link_type || '').toUpperCase();
+				const direction = (n?.direction || '').toLowerCase();
 				if (direction !== 'outgoing' && direction !== 'incoming') {
 					// Server didn't include direction — skip rather than guess.
 					continue;
@@ -75,7 +75,7 @@ export class ContradictionService {
 	}
 }
 
-function snippet(s: any): string {
+function snippet(s: unknown): string {
 	if (typeof s !== 'string') return '';
 	return s.length > 100 ? s.slice(0, 100) + '…' : s;
 }

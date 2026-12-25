@@ -9,15 +9,54 @@ declare module '@smartmemory/sdk-js/core' {
 		storage?: 'localStorage' | 'sessionStorage' | 'memory';
 	}
 
+	/** A memory as the server sends it. Fields differ by server version, so nearly all are optional. */
+	export interface MemoryItem {
+		item_id: string;
+		content?: string | null;
+		memory_type?: string;
+		origin?: string | null;
+		metadata?: { origin?: string } | null;
+		score?: number | null;
+		confidence?: number;
+		revision?: number;
+		entities?: MemoryEntity[] | null;
+		relations?: MemoryRelation[] | null;
+	}
+
+	export interface MemoryEntity {
+		name: string;
+		type?: string;
+		item_id?: string;
+	}
+
+	export type MemoryRelation = string | {
+		type?: string;
+		target?: string;
+		properties?: Record<string, unknown>;
+		subject?: string;
+		predicate?: string;
+		object?: string;
+	};
+
+	/** The other end of a graph edge. */
+	export interface MemoryNeighbor extends MemoryItem {
+		link_type?: string;
+		direction?: string;
+	}
+
+	/** Newer servers wrap the results, older ones return the list itself. */
+	export type SearchReply = MemoryItem[] | { items?: MemoryItem[]; results?: MemoryItem[] } | null;
+
 	export interface MemoryAPI {
-		list(params?: { limit?: number; offset?: number }): Promise<{ items: any[]; total: number }>;
-		get(itemId: string): Promise<any>;
+		list(params?: { limit?: number; offset?: number }): Promise<{ items: MemoryItem[]; total: number }>;
+		get(itemId: string): Promise<MemoryItem | null>;
+		delete(itemId: string): Promise<unknown>;
 		ingest(content: string, params?: {
 			profileName?: string | null;
 			extractorName?: string;
-			context?: Record<string, any>;
-		}): Promise<any>;
-		update(itemId: string, payload: any): Promise<any>;
+			context?: Record<string, unknown>;
+		}): Promise<unknown>;
+		update(itemId: string, payload: Record<string, unknown>): Promise<unknown>;
 		search(query: string, params?: {
 			topK?: number;
 			enableHybrid?: boolean;
@@ -32,19 +71,13 @@ declare module '@smartmemory/sdk-js/core' {
 			includeReference?: boolean;
 			includeConsolidated?: boolean;
 			consolidationFirst?: boolean;
-		}): Promise<any>;
+		}): Promise<SearchReply>;
 		// Match the runtime SDK (smart-memory-sdk-js MemoryAPI.js getNeighbors/
 		// getLineage). Prior `neighbors`/`lineage` declarations were wishful and
 		// caused LineagePanel to silently no-op in production since 0.2.6 —
 		// caught by DIST-OBSIDIAN-E2E-1 harness backfill 2026-05-23.
-		getNeighbors(itemId: string): Promise<{ neighbors: any[]; item_id: string }>;
-		getLineage(itemId: string): Promise<{ lineage: any[]; depth: number }>;
-	}
-
-	export interface GraphAPI {
-		full(): Promise<{ nodes: any[]; edges: any[] }>;
-		path(startId: string, endId: string, maxHops?: number): Promise<any>;
-		[key: string]: any;
+		getNeighbors(itemId: string): Promise<{ neighbors: MemoryNeighbor[]; item_id: string }>;
+		getLineage(itemId: string): Promise<{ lineage: MemoryItem[]; depth: number }>;
 	}
 
 	/**
@@ -63,7 +96,7 @@ declare module '@smartmemory/sdk-js/core' {
 		limit?: number;
 		/** Inverse-provenance filter (CORE-DECISION-PROVENANCE-LOOKUP-1). */
 		provenance_memory_id?: string;
-		[key: string]: any;
+		[key: string]: unknown;
 	}
 
 	export interface DecisionListResponse {
@@ -75,32 +108,27 @@ declare module '@smartmemory/sdk-js/core' {
 			confidence?: number;
 			domain?: string;
 			created_at?: string;
-			[key: string]: any;
+			[key: string]: unknown;
 		}>;
 		count: number;
 	}
 
 	export interface DecisionAPI {
 		list(params?: DecisionListParams): Promise<DecisionListResponse>;
-		[key: string]: any;
+	}
+
+	/** GET /auth/me: the team sits on the reply itself or on its user, by server version. */
+	export interface CurrentUser {
+		default_team_id?: string;
+		user?: { default_team_id?: string };
 	}
 
 	export class SmartMemoryClient {
 		constructor(config: SmartMemoryClientConfig);
 		memories: MemoryAPI;
-		graph: GraphAPI;
+		authAPI: { getCurrentUser(): Promise<CurrentUser | null> };
 		decisions: DecisionAPI;
 		setTeamId(teamId: string): void;
 		getTeamId(): string | null;
 	}
-}
-
-declare module 'js-yaml' {
-	export function load(source: string): unknown;
-	export function dump(value: unknown, options?: {
-		noRefs?: boolean;
-		sortKeys?: boolean;
-		lineWidth?: number;
-		noCompatMode?: boolean;
-	}): string;
 }

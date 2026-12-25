@@ -2,7 +2,7 @@
 
 Bring [SmartMemory](https://smartmemory.ai)'s entity extraction, knowledge graph, multi-hop search, and contradiction detection into your Obsidian vault.
 
-> **Requires a SmartMemory account.** A free tier is available (10,000 notes, 200 searches/day). Paid tiers unlock higher quotas and team workspaces.
+> **Requires a SmartMemory account.** A free tier is available (10,000 notes, 200 searches a day). Paid tiers unlock higher quotas and team workspaces. The one exception is Local (lite) mode, which talks to a SmartMemory Lite running on your own computer and needs no account.
 
 ## Features
 
@@ -29,137 +29,105 @@ SmartMemory is not in Obsidian's Community directory yet. Use BRAT or a manual i
 ### Manual
 
 1. Download `main.js`, `manifest.json`, and `styles.css` from the [latest release](https://github.com/smartmemory/smart-memory-obsidian/releases/latest).
-2. Drop them into `<your-vault>/.obsidian/plugins/smartmemory/`.
+2. Drop them into `<your-vault>/.obsidian/plugins/smartmemory/`. If your vault uses another configuration folder, use that one instead of `.obsidian`.
 3. Enable "SmartMemory" in Settings → Community plugins.
 
 ## Setup
 
 1. Create a SmartMemory account at [www.smartmemory.ai](https://www.smartmemory.ai) and copy your API key from Settings → API Keys.
-2. In Obsidian: Settings → SmartMemory → paste API key, set workspace ID, save.
+2. In Obsidian: Settings → SmartMemory → paste the API key. It is saved as you type. The workspace is found from the key. Fill in "Workspace ID override" only if you want another one of your workspaces.
 3. Status-bar dot turns green once connected.
 
-API key can also be supplied via the `SMARTMEMORY_API_KEY` environment variable, which takes precedence over the settings field.
+For a SmartMemory Lite on the same computer, set Mode to "Local (lite)" instead. No key is needed.
+
+The API key can also be supplied via the `SMARTMEMORY_API_KEY` environment variable, which takes precedence over the settings field.
 
 ## Privacy & data
 
-- All network calls go to your configured SmartMemory API URL (default: `https://api.smartmemory.ai`). Our [privacy policy](https://www.smartmemory.ai/privacy) says what happens to the data there.
-- Note content sent on ingest, search, and recall is processed server-side for entity extraction and embedding. Your data lives in your SmartMemory workspace under your account.
-- The plugin stores a local mapping (`<plugin-data>/data.json`) of vault path → SmartMemory item ID and a content hash for re-ingest detection. No vault content is logged anywhere outside Obsidian and your SmartMemory account.
-- The plugin does not collect telemetry. On load it makes two background calls: `GET /auth/me` to find your default workspace (cloud mode, only when no workspace ID is set) and the status-bar connection probe (`GET /memory/list?limit=1`). Automatic ingest on save and on create and the hourly contradiction sweep are on by default and send note content or item IDs to the API. Inline suggestions call the API while you type once you turn them on. Each can be turned off in the plugin's settings.
+- Network calls go to the SmartMemory API URL in the settings (default: `https://api.smartmemory.ai`), with one exception that only you can start: the Wikipedia lookup in the graph pane's detail panel sends the entity's name to `en.wikipedia.org` when you press its button. Our [privacy policy](https://www.smartmemory.ai/privacy) says what happens to the data at SmartMemory.
+- Note content sent on ingest, and the text sent on search and recall, is processed on the server for entity extraction and embedding. It lives in your SmartMemory workspace under your account.
+- **The plugin can see the path of every note in your vault.** It lists the Markdown files to ingest a folder, to find the note that belongs to a memory, to suggest links to existing notes, and to read the memory ids already written in your notes. The list is not sent. A note is sent with its path when it is ingested, and never from an excluded folder.
+- **The clipboard is written in one place.** The "Link" button of the graph pane copies a link to the current view when you press it. The plugin never reads the clipboard.
+- The plugin keeps its settings, the API key (in plain text), and a list of note path, memory id and content hash in its `data.json`. That file syncs if you sync your vault's configuration folder.
+- The graph pane's view choices (the type and relation filters, "show extracted", the cascade filter and the playback speed) are kept on this device for this vault and do not sync. They use Obsidian's own local storage, or the window's local storage on Obsidian before 1.8.7. No note content is kept there.
+- The plugin does not collect telemetry. When it loads, it checks the connection (`GET /memory/list?limit=1` and `GET /health`) and, in cloud mode with no workspace set, finds your default workspace (`GET /auth/me`).
+- Automatic ingest on save and on create and the check for superseded notes (when you open a note, and hourly) are on by default. They send note content or memory ids to the API. Inline suggestions send text while you type, once you turn them on. Each of these can be turned off in the plugin's settings.
 
 ## Quotas & free tier
 
-- Free tier: **10,000 notes**, **200 searches/day**.
-- Hitting the note cap: ingest returns 429 and the plugin shows an upgrade modal.
-- Hitting the daily search cap: search returns 429 and a non-blocking notice surfaces.
-- Both errors are non-destructive. The plugin never deletes vault content.
+- Free tier: **10,000 notes** and **200 searches a day**.
+- At the note limit, new notes are not stored and the plugin shows an upgrade window.
+- At the daily search limit, the search stops with a notice until the next day.
+- Neither one changes your vault. The plugin never deletes a note from it.
 
 ## Settings reference
 
 | Setting | Purpose |
 |---------|---------|
-| API URL / API Key / Workspace ID | Connection |
-| Auto-ingest on save / on create | Toggle automatic ingest of vault changes |
-| Exclude folders | Comma-separated path prefixes (e.g. `templates/, .obsidian/`). Applies to all note sends and edits, including automatic ingest, recall, suggestions, and startup migration. Case-insensitive, includes subfolders, and accepts either slash style. An entry without a trailing `/` also matches sibling names that start with it (`Private` matches `PrivateArchive/`). Add `/` to match only that folder and its subfolders. |
-| Write entities / relations / memory_type / sync timestamp | Per-field toggles for what gets written back to frontmatter |
-| Suggestion frequency (off / 5s / 2s / 1s) | Inline-suggestion debounce |
-| Contradiction banner | Toggle the supersession warning + sweep interval |
-| Graph max nodes / max hops | Knowledge-graph pane bounds |
+| Mode | Cloud, or Local (lite) for a SmartMemory Lite on this computer |
+| API URL / API key / Workspace ID override | Connection |
+| Auto-ingest on save / on create | Send notes by themselves after you edit or create them |
+| Exclude folders | Comma-separated path prefixes (e.g. `templates/, archive/`). A new install starts with `templates/` and your vault's configuration folder. Applies to all note sends and edits, including automatic ingest, recall, suggestions, and startup migration. Case-insensitive, includes subfolders, and accepts either slash style. An entry without a trailing `/` also matches sibling names that start with it (`Private` matches `PrivateArchive/`). Add `/` to match only that folder and its subfolders. |
+| Keep notes OKF-conformant | Writes the `type` and `resource` fields to a note's frontmatter. `resource` ties the note to its memory |
+| Write SmartMemory OKF extension | Also writes the extracted entities and relations, in one `smartmemory` block (off by default) |
+| Enable inline suggestions / Suggestion frequency | Related notes while you type (off by default), after a pause of 1, 2 or 5 seconds |
+| Show supersession banner | Warn when a note has been superseded |
+| Default hops / Max nodes | How much the graph pane shows |
 
 Empty or frontmatter-only notes are skipped by automatic ingest. Ingest current note
 explains that the note is empty. Folder summaries count empty notes as skipped.
 
 ## Compatibility
 
-- Obsidian **1.5.3** and above. Version 2.0.8 was tested in the real app on 1.5.3 (the oldest 1.5 desktop build Obsidian still publishes) and on 1.16.2.
+- Obsidian **1.5.3** and above. Version 2.0.9 was tested in the real app on 1.5.3 (the oldest 1.5 desktop build Obsidian still publishes) and on 1.16.2.
 - A vault you open for the first time asks whether you trust its author. Choose "Trust author and enable plugins", otherwise Obsidian keeps every community plugin off.
 - Desktop and mobile (the plugin sets `isDesktopOnly: false`). Mobile is supported, but the graph pane uses more bandwidth than the rest.
 
 ## Build from source
 
-Use Node.js 24 (`.nvmrc`) and [pnpm](https://pnpm.io) 10. The default layout has this plugin,
-`smart-memory-sdk-js`, and `smart-memory-graph` as sibling git checkouts.
-Install dependencies in the SDK and graph first, then in this plugin:
+A clone of this repository is all you need. Use Node.js 24 (`.nvmrc`) with [pnpm](https://pnpm.io) 10, which
+installs exactly what `pnpm-lock.yaml` says, or with npm:
 
 ```sh
-(cd ../smart-memory-sdk-js && pnpm install --ignore-scripts --no-lockfile)
-(cd ../smart-memory-graph && pnpm install --ignore-scripts --no-lockfile)
-pnpm install --ignore-scripts --no-lockfile
-pnpm run build
+pnpm install && pnpm run build     # or: npm install && npm run build
+pnpm test                          # or: npm test
 ```
 
-For an isolated plugin worktree, set `SMARTMEMORY_SDK_PATH` to the absolute
-SDK checkout path. The two local dependencies are looked up beside the worktree,
-so link the checkouts there when they are elsewhere:
+The build writes `main.js` and `styles.css`. Every package that ends up in `main.js` has an exact version in
+`package.json`. The SmartMemory SDK comes from npm (`@smartmemory/sdk-js`). The graph view is not on npm, so a
+built copy is in [`vendor/graph`](./vendor/graph/README.md) with its source commit and hashes.
+
+A build stops when an installed package or the graph copy is not the pinned one. The first line of `main.js` says
+what is in it:
 
 ```sh
-export SMARTMEMORY_SDK_PATH=/absolute/path/to/smart-memory-sdk-js
-export SMARTMEMORY_BUILD_SCRATCH=/absolute/path/to/task/scratch
-ln -s "$SMARTMEMORY_SDK_PATH" ../smart-memory-sdk-js
-ln -s /absolute/path/to/smart-memory-graph ../smart-memory-graph
-pnpm install --ignore-scripts --no-lockfile
-pnpm run build
-```
-
-Every production build copies the SDK's tracked files and non-ignored untracked
-files, plus its installed dependencies, to a disposable directory under
-`SMARTMEMORY_BUILD_SCRATCH` (default: `.build/` in this plugin). It runs the SDK's
-`npm run build` there before bundling. The input SDK checkout and its `dist/`
-remain untouched. Existing SDK `dist/` is never copied or used. Both legacy
-`smartmemory-sdk-js` imports and scoped `@smartmemory/sdk-js` imports use the
-fresh build. The disposable copy is removed after success or failure.
-
-Missing SDK checkout, git metadata, installed SDK dependencies, failed SDK
-compilation, or missing SDK dist exports stop the build with a diagnostic.
-The previous `main.js` is removed when a production build starts, so a failed
-build cannot leave an older bundle to publish.
-
-Before preparing a release, run the build and check its first line:
-
-```sh
-npm run build
 head -n 1 main.js
-# // SmartMemory SDK git=<full commit SHA> dirty=false
+# // SmartMemory SDK <version>, graph <commit>
 ```
 
-The header records the SDK commit and whether tracked edits or non-ignored
-untracked files were present. Use a clean SDK checkout (`dirty=false`) for
-release provenance. Retain this header in the release's `main.js`, alongside
-`manifest.json` and `styles.css`. Building does not change the plugin version
-or publish a release.
+`npm run dev` builds again on every change. `npx eslint .` runs the rules the
+Obsidian community directory uses.
 
 ## Versioning and releases
 
 The plugin is part of the SmartMemory 2.0 line and counts its own patch number
-(2.0.8 works with every 2.0 service). Set it with `node scripts/set-version.mjs <x.y.z>`,
+(2.0.9 works with every 2.0 service). Set it with `node scripts/set-version.mjs <x.y.z>`,
 which updates `manifest.json`, `package.json` and `versions.json` together. The
 pre-commit hook runs `node scripts/set-version.mjs --check` and refuses a commit
 where the three disagree. Obsidian installs the GitHub release whose tag equals
 the `manifest.json` version exactly (no `v` prefix), with `main.js`,
 `manifest.json` and `styles.css` attached.
 
-At a SmartMemory release cut, after the version commit is on `main`:
+With the version commit on `main`, release in one of two ways:
 
-```sh
-SMARTMEMORY_SDK_PATH=/path/to/clean/smart-memory-sdk-js \
-  scripts/release.sh 2.0.8 --notes release-notes.md   # add --dry-run to rehearse
-```
+- The **Release** workflow (Actions → Release → Run workflow) builds on GitHub, attests the three files and creates
+  the release. It only starts by hand. Check a downloaded file with
+  `gh attestation verify main.js --repo smartmemory/smart-memory-obsidian`.
+- `scripts/release.sh 2.0.9 --notes release-notes.md` does the same from a local checkout, without the attestation.
+  Add `--dry-run` to rehearse.
 
-It refuses a version mismatch, an existing tag, a commit not on `origin/main`,
-a dirty SDK build, or a build that changes the committed `styles.css`, then
-creates the GitHub release with the three assets. Dependency versions and the graph checkout still need to
-be held constant for byte-identical builds.
-
-Run the focused build regression with the same environment variables:
-
-```sh
-npm test -- tests/sdk-build.test.ts
-```
-
-It uses the real SDK/compiler in scratch copies to check stale dist replacement,
-clean and dirty provenance, missing checkout, and SDK compilation failure.
-`npm run dev` retains the existing local dependency watch workflow. Production
-SDK rebuilding and provenance apply to `npm run build`.
+Both refuse a version mismatch, an existing tag, a build from other inputs than the pinned ones, and a build that
+changes the committed `styles.css`.
 
 ## Issues & feedback
 

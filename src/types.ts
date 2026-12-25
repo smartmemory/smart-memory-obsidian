@@ -57,7 +57,7 @@ export const DEFAULT_SETTINGS: SmartMemorySettings = {
 	autoIngestOnCreate: true,
 	ingestDebounceMs: 5000,
 	includeFolders: ['**/*'],
-	excludeFolders: ['templates/', '.obsidian/'],
+	excludeFolders: ['templates/'],
 
 	okfConformance: true,
 	writeSmartMemoryExtension: false,
@@ -76,6 +76,11 @@ export const DEFAULT_SETTINGS: SmartMemorySettings = {
 	hasCompletedOnboarding: false,
 	hasSeenIngestTour: false,
 };
+
+/** The defaults for one vault. Its config folder is excluded too, whatever the vault calls it. */
+export function defaultSettings(configDir: string): SmartMemorySettings {
+	return { ...DEFAULT_SETTINGS, excludeFolders: [...DEFAULT_SETTINGS.excludeFolders, `${configDir}/`] };
+}
 
 export type ConnectionStatus = 'connected' | 'disconnected' | 'syncing';
 

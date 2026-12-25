@@ -1,15 +1,15 @@
-import { Plugin, Notice } from 'obsidian';
+import { Plugin, Notice, TFile } from 'obsidian';
 
 // Injected by esbuild's `define`; see esbuild.config.mjs.
 declare const __SMARTMEMORY_VERSION__: string;
-import { SmartMemoryClient } from '@smartmemory/sdk-js/core';
+import { SmartMemoryClient, type MemoryItem } from '@smartmemory/sdk-js/core';
 import { createObsidianFetch } from './transport';
 import { resolveClientConfig } from './services/client-config';
 import type { HealthCapabilities } from './services/health';
 import { SmartMemorySettingTab } from './settings';
 import { StatusBarController } from './status-bar';
 import { MappingStore } from './bridge/mapping-store';
-import { migrateLegacyFrontmatter, readSmartMemoryId } from './bridge/frontmatter';
+import { migrateLegacyFrontmatter, readSmartMemoryId, type Frontmatter } from './bridge/frontmatter';
 import { IngestService } from './services/ingest';
 import { SearchService } from './services/search';
 import { ContradictionService } from './services/contradiction';
@@ -27,10 +27,17 @@ import { ContradictionBanner } from './enrichers/contradiction';
 import { InlineSuggestions } from './enrichers/suggestions';
 import { VaultEvents } from './services/vault-events';
 import { OnboardingModal, showFirstIngestTour } from './views/onboarding-modal';
-import { DEFAULT_SETTINGS, EMPTY_MAPPINGS, SmartMemorySettings, PluginData } from './types';
+import { DEFAULT_SETTINGS, defaultSettings, EMPTY_MAPPINGS, SmartMemorySettings, PluginData } from './types';
 import { UPGRADE_URL } from './util/quota-errors';
+import { openSettings, runCommand } from './util/app-internals';
 import { isPathExcluded } from './util/exclusions';
 import { resourceWorkspace, resetLiteNamespace, setLiteNamespace } from './bridge/resource-workspace';
+
+/** One page of memories. Older servers answer with the bare list. */
+async function listPage(client: SmartMemoryClient, limit: number, offset: number): Promise<MemoryItem[]> {
+	const page: { items?: MemoryItem[] } | MemoryItem[] | null = await client.memories.list({ limit, offset });
+	return Array.isArray(page) ? page : (page?.items ?? []);
+}
 
 export default class SmartMemoryPlugin extends Plugin {
 	settings: SmartMemorySettings = DEFAULT_SETTINGS;
@@ -70,9 +77,9 @@ export default class SmartMemoryPlugin extends Plugin {
 		const statusEl = this.addStatusBarItem();
 		this.statusBar = new StatusBarController(statusEl);
 		this.statusBar.setActions({
-			onIngest: () => this.runCommand('ingest-current-note'),
-			onSearch: () => this.runCommand('open-search'),
-			onSettings: () => (this.app as any).setting?.open?.(),
+			onIngest: () => this.runOwnCommand('ingest-current-note'),
+			onSearch: () => this.runOwnCommand('open-search'),
+			onSettings: () => openSettings(this.app),
 			onUpgrade: () => window.open(UPGRADE_URL, '_blank'),
 		});
 
@@ -282,7 +289,7 @@ export default class SmartMemoryPlugin extends Plugin {
 		const client = this.client;
 		if (!client) return;
 		try {
-			const me: any = await (client as any).authAPI.getCurrentUser();
+			const me = await client.authAPI.getCurrentUser();
 			// Stale: settings or client changed while we were waiting
 			if (generation !== this.clientGeneration) return;
 			const teamId = me?.default_team_id || me?.user?.default_team_id;
@@ -347,23 +354,18 @@ export default class SmartMemoryPlugin extends Plugin {
 	}
 
 	private surfaceEnrichmentTimeout(path: string): void {
-		const fragment = document.createDocumentFragment();
-		const text = document.createElement('span');
-		text.textContent = `SmartMemory: enrichment is still running for "${path}". `;
-		fragment.appendChild(text);
-		const retry = document.createElement('a');
-		retry.textContent = 'Retry';
-		retry.addClass('smartmemory-enrich-retry');
+		const fragment = createFragment();
+		fragment.createSpan({ text: `SmartMemory: enrichment is still running for "${path}". ` });
+		const retry = fragment.createEl('a', { cls: 'smartmemory-enrich-retry', text: 'Retry' });
 		retry.addEventListener('click', () => {
 			const file = this.app.vault.getAbstractFileByPath(path);
-			if (file && this.ingestService) {
-				void this.ingestService.enrichFile(file as any).catch((err) => {
+			if (file instanceof TFile && this.ingestService) {
+				void this.ingestService.enrichFile(file).catch((err) => {
 					console.error('[smartmemory] retry enrich failed', err);
 				});
 				new Notice(`Retrying enrichment for ${path}…`, 3000);
 			}
 		});
-		fragment.appendChild(retry);
 		new Notice(fragment, 12000);
 	}
 
@@ -396,7 +398,7 @@ export default class SmartMemoryPlugin extends Plugin {
 			// assumption — never block the connection on the capability probe.
 			void this.refreshLiteMode();
 			return true;
-		} catch (err) {
+		} catch {
 			if (generation !== this.clientGeneration) return false;
 			this.statusBar?.setStatus('disconnected');
 			return false;
@@ -464,8 +466,8 @@ export default class SmartMemoryPlugin extends Plugin {
 	 * explicit `false` from the daemon degrades a panel. DIST-OBSIDIAN-LITE-PARITY-1.
 	 */
 	capabilityAvailable(name: keyof HealthCapabilities): boolean {
-		const caps = this.capabilities as Record<string, boolean> | null;
-		return !caps || caps[name as string] !== false;
+		const caps = this.capabilities;
+		return !caps || caps[name] !== false;
 	}
 
 	/** Re-render every open SmartMemory view (right-panels + graph). Used after
@@ -490,7 +492,7 @@ export default class SmartMemoryPlugin extends Plugin {
 	async loadSettings(): Promise<void> {
 		const data = (await this.loadData()) as PluginData | null;
 		const savedSettings = (data?.settings || {}) as SmartMemorySettings & Record<string, unknown>;
-		this.settings = { ...DEFAULT_SETTINGS, ...savedSettings };
+		this.settings = { ...defaultSettings(this.app.vault.configDir), ...savedSettings };
 		this.mappingStore = new MappingStore(data?.mappings || EMPTY_MAPPINGS);
 
 		// This migration must finish before VaultEvents are registered. Otherwise
@@ -599,7 +601,7 @@ export default class SmartMemoryPlugin extends Plugin {
 	private async migrateLegacyVaultFrontmatter(): Promise<void> {
 		for (const file of this.app.vault.getMarkdownFiles()) {
 			if (isPathExcluded(file.path, this.settings, 'startup-migration')) continue;
-			const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
+			const fm: Frontmatter | undefined = this.app.metadataCache.getFileCache(file)?.frontmatter;
 			if (!fm || ![
 				'smartmemory_id',
 				'smartmemory_type',
@@ -607,7 +609,7 @@ export default class SmartMemoryPlugin extends Plugin {
 				'smartmemory_relations',
 				'smartmemory_last_sync',
 			].some(key => Object.prototype.hasOwnProperty.call(fm, key))) continue;
-			await this.app.fileManager.processFrontMatter(file, (fm) => {
+			await this.app.fileManager.processFrontMatter(file, (fm: Frontmatter) => {
 				migrateLegacyFrontmatter(fm, resourceWorkspace(this.settings));
 			});
 		}
@@ -658,15 +660,14 @@ export default class SmartMemoryPlugin extends Plugin {
 		const pageSize = 200;
 		// Page through /memory/list. Stop when the page returns < pageSize.
 		while (true) {
-			let page: any;
+			let items: MemoryItem[];
 			try {
-				page = await (client as any).memories.list({ limit: pageSize, offset });
+				items = await listPage(client, pageSize, offset);
 			} catch (err) {
 				console.error('[smartmemory] purge list failed', err);
 				new Notice('SmartMemory: purge aborted — list failed (see console).');
 				return;
 			}
-			const items: any[] = Array.isArray(page) ? page : (page?.items || []);
 			for (const item of items) {
 				const origin = item.origin || item.metadata?.origin || '';
 				if (typeof origin === 'string' && origin.startsWith('import:obsidian')) {
@@ -687,7 +688,7 @@ export default class SmartMemoryPlugin extends Plugin {
 		let failed = 0;
 		for (const id of toDelete) {
 			try {
-				await (client as any).memories.delete(id);
+				await client.memories.delete(id);
 				succeeded++;
 			} catch (err) {
 				failed++;
@@ -738,17 +739,16 @@ export default class SmartMemoryPlugin extends Plugin {
 		let offset = 0;
 		const pageSize = 200;
 		while (true) {
-			let page: any;
+			let items: MemoryItem[];
 			try {
-				page = await (client as any).memories.list({ limit: pageSize, offset });
+				items = await listPage(client, pageSize, offset);
 			} catch (err) {
 				console.error('[smartmemory] empty-purge list failed', err);
 				new Notice('SmartMemory: empty-purge aborted — list failed (see console).');
 				return;
 			}
-			const items: any[] = Array.isArray(page) ? page : (page?.items || []);
 			for (const item of items) {
-				const content: string = typeof item.content === 'string' ? item.content : '';
+				const content = typeof item.content === 'string' ? item.content : '';
 				if (content.trim().length === 0) {
 					toDelete.push(item.item_id);
 				}
@@ -767,7 +767,7 @@ export default class SmartMemoryPlugin extends Plugin {
 		let failed = 0;
 		for (const id of toDelete) {
 			try {
-				await (client as any).memories.delete(id);
+				await client.memories.delete(id);
 				succeeded++;
 				// Drop any local mapping so search/recall caches don't stall on it.
 				const filePath = this.mappingStore.getFilePath(id);
@@ -804,11 +804,10 @@ export default class SmartMemoryPlugin extends Plugin {
 		const pageSize = 200;
 		try {
 			while (true) {
-				const page: any = await (client as any).memories.list({ limit: pageSize, offset });
-				const items: any[] = Array.isArray(page) ? page : (page?.items || []);
+				const items = await listPage(client, pageSize, offset);
 				total += items.length;
 				for (const item of items) {
-					const origin = String(item.origin || 'unknown');
+					const origin = item.origin || 'unknown';
 					// Group by `prefix:` so `evolver:episodic_to_semantic` and
 					// `evolver:opinion_synthesis` collapse, while `import:obsidian`
 					// stays distinct from `import:other`.
@@ -850,11 +849,11 @@ export default class SmartMemoryPlugin extends Plugin {
 		void ws.revealLeaf(leaf);
 	}
 
-	private runCommand(commandId: string): void {
+	private runOwnCommand(commandId: string): void {
 		// Obsidian's commands API is on app.commands; community-plugin pattern.
 		// Note: registered commands are stored as `${manifest.id}:${commandId}`,
 		// so the prefixed form is the canonical lookup.
 		const prefixed = `${this.manifest.id}:${commandId}`;
-		(this.app as any).commands?.executeCommandById?.(prefixed);
+		runCommand(this.app, prefixed);
 	}
 }

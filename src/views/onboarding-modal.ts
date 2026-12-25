@@ -1,5 +1,6 @@
 import { App, Modal, Notice } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
+import { openSettings } from '../util/app-internals';
 import { LITE_DAEMON_URL } from '../types';
 
 const SIGNUP_URL = 'https://www.smartmemory.ai/signup';
@@ -27,12 +28,12 @@ export class OnboardingModal extends Modal {
 		const modeWrap = contentEl.createDiv({ cls: 'smartmemory-onboarding-mode' });
 		modeWrap.createEl('h3', { text: 'Where does your data live?' });
 		const cloudLabel = modeWrap.createEl('label');
-		const cloudInput = cloudLabel.createEl('input', { attr: { type: 'radio', name: 'sm-mode', value: 'cloud' } }) as HTMLInputElement;
+		const cloudInput = cloudLabel.createEl('input', { attr: { type: 'radio', name: 'sm-mode', value: 'cloud' } });
 		cloudInput.checked = this.plugin.settings.mode !== 'lite';
 		cloudLabel.createSpan({ text: ' Cloud (hosted at api.smartmemory.ai)' });
 		modeWrap.createEl('br');
 		const liteLabel = modeWrap.createEl('label');
-		const liteInput = liteLabel.createEl('input', { attr: { type: 'radio', name: 'sm-mode', value: 'lite' } }) as HTMLInputElement;
+		const liteInput = liteLabel.createEl('input', { attr: { type: 'radio', name: 'sm-mode', value: 'lite' } });
 		liteInput.checked = this.plugin.settings.mode === 'lite';
 		liteLabel.createSpan({ text: ' Local (lite — runs on this machine via smartmemory daemon)' });
 
@@ -49,15 +50,10 @@ export class OnboardingModal extends Modal {
 		const liteDocsBtn = liteRow.createEl('button', { text: 'Read setup docs' });
 		liteDocsBtn.addEventListener('click', () => window.open(LITE_INSTALL_URL, '_blank'));
 		const liteOpenBtn = liteRow.createEl('button', { text: 'Connect to local daemon', cls: 'mod-cta' });
-		liteOpenBtn.addEventListener('click', async () => {
+		liteOpenBtn.addEventListener('click', () => {
 			this.plugin.settings.mode = 'lite';
 			this.plugin.settings.apiUrl = LITE_DAEMON_URL;
-			// Persist mode + URL before opening settings so initClient() picks
-			// up the new mode synchronously.
-			await this.markComplete();
-			(this.plugin.app as any).setting?.open?.();
-			(this.plugin.app as any).setting?.openTabById?.(this.plugin.manifest.id);
-			this.close();
+			void this.finishInSettings();
 		});
 
 		const togglePaths = () => {
@@ -73,23 +69,15 @@ export class OnboardingModal extends Modal {
 		haveAccount.createEl('h3', { text: 'I have an account' });
 		haveAccount.createEl('p', { text: 'Paste your API key to connect.' });
 		const haveBtn = haveAccount.createEl('button', { text: 'Open settings', cls: 'mod-cta' });
-		haveBtn.addEventListener('click', async () => {
-			await this.markComplete();
-			(this.plugin.app as any).setting?.open?.();
-			(this.plugin.app as any).setting?.openTabById?.(this.plugin.manifest.id);
-			this.close();
-		});
+		haveBtn.addEventListener('click', () => void this.finishInSettings());
 
 		const newAccount = cloudPaths.createDiv({ cls: 'smartmemory-onboarding-path' });
 		newAccount.createEl('h3', { text: 'Create a free account' });
 		newAccount.createEl('p', { text: 'Sign up, generate an API key, paste it into settings.' });
 		const newBtn = newAccount.createEl('button', { text: 'Open signup' });
-		newBtn.addEventListener('click', async () => {
+		newBtn.addEventListener('click', () => {
 			window.open(SIGNUP_URL, '_blank');
-			await this.markComplete();
-			(this.plugin.app as any).setting?.open?.();
-			(this.plugin.app as any).setting?.openTabById?.(this.plugin.manifest.id);
-			this.close();
+			void this.finishInSettings();
 		});
 
 		const skip = contentEl.createDiv({ cls: 'smartmemory-onboarding-skip' });
@@ -102,6 +90,13 @@ export class OnboardingModal extends Modal {
 
 	onClose(): void {
 		this.contentEl.empty();
+	}
+
+	/** Saves first, so the client already runs with the chosen mode when the settings open. */
+	private async finishInSettings(): Promise<void> {
+		await this.markComplete();
+		openSettings(this.app, this.plugin.manifest.id);
+		this.close();
 	}
 
 	private async markComplete(): Promise<void> {

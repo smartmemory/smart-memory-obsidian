@@ -1,0 +1,70 @@
+# Builds the plugin from this repository, attests the three files and creates the
+# GitHub release. Started by hand only:
+#
+#   gh workflow run release.yml -f version=<x.y.z> -f notes="$(cat notes.md)"
+#
+# The checks are those of scripts/release.sh, which also releases from a local
+# machine, without the attestation.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, the same as in manifest.json
+        required: true
+        type: string
+      notes:
+        description: Release notes (empty takes the version's section of CHANGELOG.md)
+        required: false
+        type: string
+
+permissions: {}
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # create the release
+      id-token: write # sign the attestation
+      attestations: write # store the attestation
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Install the locked packages
+        run: |
+          npm install --global pnpm@10.34.10
+          pnpm install --frozen-lockfile --ignore-scripts
+      - name: Unit tests
+        run: pnpm test
+      - name: Check and build
+        run: scripts/release.sh "$VERSION" --dry-run
+      - name: Attest the files
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            .build/release-${{ inputs.version }}/main.js
+            .build/release-${{ inputs.version }}/manifest.json
+            .build/release-${{ inputs.version }}/styles.css
+      - name: Create the release
+        env:
+          NOTES: ${{ inputs.notes }}
+        run: |
+          if [ -n "$NOTES" ]; then
+            printf '%s\n' "$NOTES" > .build/notes.md
+          else
+            awk -v start="## $VERSION " '/^## /{on = index($0, start) == 1; next} on' CHANGELOG.md > .build/notes.md
+          fi
+          test -s .build/notes.md
+          cd ".build/release-$VERSION"
+          gh release create "$VERSION" --target "$GITHUB_SHA" --title "$VERSION" \
+            --notes-file ../notes.md main.js manifest.json styles.css

@@ -1,6 +1,7 @@
 import { App, Modal, TFile, Notice } from 'obsidian';
 import type { LinkProposal } from '../bridge/wikilinks';
 import { applyLinkInsertions, typedEdgesFromLinkProposals } from '../bridge/wikilinks';
+import { edgeKey, isMapping, type Frontmatter } from '../bridge/frontmatter';
 import type SmartMemoryPlugin from '../main';
 import { isPathExcluded } from '../util/exclusions';
 
@@ -123,24 +124,25 @@ export class AutolinkModal extends Modal {
 			if (isPathExcluded(this.file.path, this.plugin.settings, 'autolink-apply', true)) return;
 			const newEdges = typedEdgesFromLinkProposals(accepted);
 			try {
-				await this.app.fileManager.processFrontMatter(this.file, (fm) => {
+				await this.app.fileManager.processFrontMatter(this.file, (fm: Frontmatter) => {
 					if (fm.smartmemory === undefined) fm.smartmemory = {};
-					if (typeof fm.smartmemory !== 'object' || fm.smartmemory === null || Array.isArray(fm.smartmemory)) {
-						console.warn('[smartmemory] Rejecting invalid OKF smartmemory extension: expected a mapping', fm.smartmemory);
+					const extension = fm.smartmemory;
+					if (!isMapping(extension)) {
+						console.warn('[smartmemory] Rejecting invalid OKF smartmemory extension: expected a mapping', extension);
 						throw new Error('OKF smartmemory extension must be a mapping');
 					}
-					if (fm.smartmemory.edges !== undefined && !Array.isArray(fm.smartmemory.edges)) {
-						console.warn('[smartmemory] Rejecting invalid OKF smartmemory.edges: expected an array', fm.smartmemory.edges);
+					if (extension.edges !== undefined && !Array.isArray(extension.edges)) {
+						console.warn('[smartmemory] Rejecting invalid OKF smartmemory.edges: expected an array', extension.edges);
 						throw new Error('OKF smartmemory.edges must be an array');
 					}
-					const existing = fm.smartmemory.edges ?? [];
-					const seen = new Set(existing.map((edge: any) => `${edge?.type}\u0000${edge?.target}`));
-					fm.smartmemory.edges = [...existing];
+					const edges: unknown[] = [...((extension.edges ?? []) as unknown[])];
+					const seen = new Set(edges.map(edgeKey));
 					for (const edge of newEdges) {
-						const key = `${edge.type}\u0000${edge.target}`;
-						if (!seen.has(key)) fm.smartmemory.edges.push(edge);
+						const key = edgeKey(edge);
+						if (!seen.has(key)) edges.push(edge);
 						seen.add(key);
 					}
+					extension.edges = edges;
 				});
 			} catch (err) {
 				console.warn(

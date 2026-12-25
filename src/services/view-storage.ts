@@ -1,4 +1,4 @@
-import type { App } from 'obsidian';
+import { requireApiVersion, type App } from 'obsidian';
 import type { GraphStorage } from '../../vendor/graph';
 
 /** What the graph view keeps: relation and type filters, "show extracted", the cascade filter, playback speed. */
@@ -11,13 +11,16 @@ const MOVED = 'smartmemory:graph-choices-moved';
  * a phone must not change the desktop.
  */
 export function viewStorage(app: App): GraphStorage {
+	// Older apps keep the window's storage, as up to 2.0.8. Once the app is
+	// updated, the choices are taken over from there.
+	if (!requireApiVersion('1.8.7')) return window.localStorage;
 	const storage: GraphStorage = {
 		getItem: (key) => {
-			const value: unknown = app.loadLocalStorage(key);
+			const value: unknown = requireApiVersion('1.8.7') ? app.loadLocalStorage(key) : null;
 			return typeof value === 'string' ? value : null;
 		},
-		setItem: (key, value) => app.saveLocalStorage(key, value),
-		removeItem: (key) => app.saveLocalStorage(key, null),
+		setItem: (key, value) => { if (requireApiVersion('1.8.7')) app.saveLocalStorage(key, value); },
+		removeItem: (key) => { if (requireApiVersion('1.8.7')) app.saveLocalStorage(key, null); },
 	};
 	moveOldChoices(storage);
 	return storage;

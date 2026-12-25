@@ -5,7 +5,7 @@
 The plugin is part of the SmartMemory 2.0 line and counts its own patch number. Do not bump it per commit. At a release cut:
 
 ```bash
-node scripts/set-version.mjs 2.0.8   # manifest.json, package.json, versions.json
+node scripts/set-version.mjs 2.0.9   # manifest.json, package.json, versions.json
 ```
 
 ## Hook behavior
@@ -17,7 +17,8 @@ node scripts/set-version.mjs 2.0.8   # manifest.json, package.json, versions.jso
 ```bash
 pnpm test          # vitest run, all suites
 pnpm run test:watch
-pnpm run build     # esbuild → main.js
+pnpm run build     # esbuild → main.js and styles.css (commit styles.css when it changes)
+pnpm exec eslint . # the rules of the Obsidian community directory, 0 findings expected
 pnpm run test:e2e-electron                            # the real app, current version, in a container (Docker), no window opens
 OBSIDIAN_VERSION=1.5.3 pnpm run test:e2e-electron     # the real app, oldest version we support
 ```

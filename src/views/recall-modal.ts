@@ -110,7 +110,7 @@ export class RecallModal extends Modal {
 	private wikilinkTarget(result: SearchResult): string {
 		const filePath = this.plugin.mappingStore.getFilePath(result.itemId);
 		if (filePath) return toWikilinkTarget(filePath);
-		return (result.title || 'untitled').replace(/[\[\]|]/g, '');
+		return (result.title || 'untitled').replace(/[[\]|]/g, '');
 	}
 
 	private targetExcluded(result: SearchResult, notify = false): boolean {

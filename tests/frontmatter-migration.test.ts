@@ -8,6 +8,7 @@ describe('legacy settings to OKF settings migration', () => {
 
 	beforeEach(() => {
 		plugin = Object.create(SmartMemoryPlugin.prototype);
+		(plugin as any).app = { vault: { configDir: '.obsidian' } };
 		(plugin as any).writeTail = Promise.resolve();
 		saveData = vi.fn().mockResolvedValue(undefined);
 		(plugin as any).saveData = saveData;

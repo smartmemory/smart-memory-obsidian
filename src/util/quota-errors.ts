@@ -3,6 +3,13 @@ import { Notice, Modal, App } from 'obsidian';
 export const UPGRADE_URL = 'https://www.smartmemory.ai/Settings?tab=billing';
 export const SYNC_TO_CLOUD_URL = 'https://www.smartmemory.ai/signup?ref=obsidian-lite';
 
+/** What the SDK puts on a failed call. */
+interface ApiFailure {
+	status?: number;
+	error_code?: string;
+	data?: { error_code?: string; detail?: unknown };
+}
+
 /**
  * Examine an error from a SmartMemory API call and surface the right user
  * notice. Returns true if the error was a known quota/rate-limit problem
@@ -16,11 +23,11 @@ export const SYNC_TO_CLOUD_URL = 'https://www.smartmemory.ai/signup?ref=obsidian
  */
 export function handleQuotaError(app: App, err: unknown, opts: { isLite?: boolean } = {}): boolean {
 	const message = err instanceof Error ? err.message : String(err);
-	const errAny = err as any;
-	const status = errAny?.status;
-	const data = errAny?.data || {};
-	const errorCode = data.error_code || errAny?.error_code;
-	const detail = (data.detail || '').toString().toLowerCase();
+	const failure = (err ?? {}) as ApiFailure;
+	const { status } = failure;
+	const errorCode = failure.data?.error_code || failure.error_code;
+	const rawDetail = failure.data?.detail;
+	const detail = (typeof rawDetail === 'string' ? rawDetail : JSON.stringify(rawDetail) ?? '').toLowerCase();
 
 	const isMemoryQuota =
 		errorCode === 'quota_exceeded' ||

@@ -112,6 +112,7 @@ describe('PLUGIN-LITE-PORT-9014-1 / PLUGIN-LITE-DEFAULT-9014-1', () => {
 		{ name: 'no saved apiUrl', saved: { mode: 'lite' }, want: undefined },
 	])('loadSettings keeps a saved apiUrl: $name', async ({ saved, want }) => {
 		const plugin = Object.create(SmartMemoryPlugin.prototype) as any;
+		plugin.app = { vault: { configDir: '.obsidian' } };
 		plugin.writeTail = Promise.resolve();
 		plugin.saveData = vi.fn().mockResolvedValue(undefined);
 		plugin.loadData = vi.fn().mockResolvedValue({ settings: { ...saved, hasCompletedOnboarding: true }, mappings: EMPTY_MAPPINGS });

@@ -32,9 +32,20 @@ export interface SavedItem {
 	runId?: string;
 }
 
+/** The receipt fields read here, each checked before use. */
+interface WireReceipt {
+	run_id?: unknown;
+	item_id?: unknown;
+	revision?: unknown;
+	status_url?: string;
+	subject?: { item_id?: unknown };
+	result?: { revision?: unknown };
+	admission_error?: { code?: string; message?: string };
+}
+
 export function readSaveReceipt(result: unknown, path: string): SavedItem {
-	const r: any = result;
-	const runId: string | undefined = typeof r?.run_id === 'string' ? r.run_id : undefined;
+	const r = result as WireReceipt | null | undefined;
+	const runId = typeof r?.run_id === 'string' ? r.run_id : undefined;
 	if (r?.admission_error) {
 		const e = r.admission_error;
 		console.warn('[smartmemory] save refused at admission; note not saved', path, e?.code);

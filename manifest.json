@@ -1,7 +1,7 @@
 {
 	"id": "smartmemory",
 	"name": "SmartMemory",
-	"version": "2.0.8",
+	"version": "2.0.9",
 	"minAppVersion": "1.5.3",
 	"description": "Turn your vault into a knowledge graph with entity extraction, multi-hop search, and contradiction detection. Requires a SmartMemory account (free tier available).",
 	"author": "SmartMemory",

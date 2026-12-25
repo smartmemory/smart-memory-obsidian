@@ -72,7 +72,7 @@ export async function probeHealth(baseUrl: string): Promise<HealthProbeResult> {
 			rawMode === 'lite' || rawMode === 'cloud' || rawMode === 'remote'
 				? rawMode
 				: null;
-		const caps = (body.capabilities as HealthCapabilities | undefined) ?? null;
+		const caps = body.capabilities ?? null;
 		const okfNamespace = typeof body.okf_namespace === 'string' && body.okf_namespace ? body.okf_namespace : null;
 		return {
 			isLite: mode === 'lite',

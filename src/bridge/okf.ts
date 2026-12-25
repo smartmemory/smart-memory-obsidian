@@ -1,6 +1,7 @@
 /** Pure TypeScript codec for Google Open Knowledge Format v0.1 markdown. */
 
-import { dump as dumpYaml, load as loadYaml } from 'js-yaml';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import type { DocumentOptions, ParseOptions, SchemaOptions } from 'yaml';
 
 export type OkfValue = null | boolean | number | string | OkfValue[] | { [key: string]: OkfValue };
 export type OkfMapping = Record<string, OkfValue>;
@@ -116,7 +117,7 @@ export function parseOkf(text: string): OkfDocument {
 		title: nullableString(take(frontmatter, 'title')),
 		description: nullableString(take(frontmatter, 'description')),
 		resource: nullableString(take(frontmatter, 'resource')),
-		tags: tags == null ? null : tags as string[],
+		tags: tags ?? null,
 		timestamp: timestampString(take(frontmatter, 'timestamp'), rawFrontmatter),
 		smartmemory: extension,
 		body,
@@ -138,7 +139,7 @@ export function renderOkf(doc: OkfDocument): string {
 		if (key === 'type') continue;
 		const value = doc[key as keyof OkfDocument];
 		if (value !== null && !(Array.isArray(value) && value.length === 0)) {
-			frontmatter[key] = value as OkfValue;
+			frontmatter[key] = value;
 		}
 	}
 	const extension = omitDefaults(doc.smartmemory);
@@ -222,12 +223,21 @@ function deepEqual(left: OkfValue, right: OkfValue): boolean {
 	return JSON.stringify(left) === JSON.stringify(right);
 }
 
+/** YAML 1.2 with dates as dates (a text that looks like one is quoted) and `<<` merges. A repeated key is refused. */
+const YAML: ParseOptions & DocumentOptions & SchemaOptions = {
+	schema: 'core',
+	customTags: ['timestamp', 'binary'],
+	merge: true,
+	uniqueKeys: true,
+	logLevel: 'error',
+};
+
 function parseYamlMapping(source: string): OkfMapping {
-	const value = loadYaml(source) ?? {};
+	const value = (parseYaml(source, YAML) as unknown) ?? {};
 	if (!isMapping(value)) throw new Error('frontmatter must be a YAML mapping');
-	return value as OkfMapping;
+	return value;
 }
 
 function renderYamlMapping(mapping: OkfMapping): string {
-	return dumpYaml(mapping, { noRefs: true, sortKeys: false, lineWidth: -1, noCompatMode: true });
+	return stringifyYaml(mapping, { ...YAML, aliasDuplicateObjects: false, lineWidth: 0, singleQuote: true });
 }

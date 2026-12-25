@@ -14,8 +14,9 @@
  * Naming: kept "supersessions" instead of "contradictions" for accuracy.
  * The banner stays for blocking awareness; the panel is for browsing.
  */
-import { TFile, Notice, WorkspaceLeaf } from 'obsidian';
+import { Notice, WorkspaceLeaf } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
+import { openNote } from '../util/open-note';
 import { SmartMemoryPanelBase } from './panel-base';
 
 export const SUPERSESSIONS_PANEL_TYPE = 'smartmemory-supersessions';
@@ -23,7 +24,7 @@ export const SUPERSESSIONS_PANEL_TYPE = 'smartmemory-supersessions';
 interface NeighborsResponse {
 	neighbors?: Array<{
 		item_id: string;
-		content?: string;
+		content?: string | null;
 		link_type?: string;
 		direction?: string;
 		memory_type?: string;
@@ -89,14 +90,11 @@ export class SupersessionsPanel extends SmartMemoryPanelBase {
 			const filePath = this.plugin.mappingStore.getFilePath(row.otherItemId);
 			if (filePath) {
 				const link = li.createEl('a', { text: 'Open vault note', href: '#' });
-				link.addEventListener('click', async (e) => {
+				link.addEventListener('click', (e) => {
 					e.preventDefault();
-					const file = this.plugin.app.vault.getAbstractFileByPath(filePath);
-					if (file instanceof TFile) {
-						await this.plugin.app.workspace.getLeaf().openFile(file);
-					} else {
-						new Notice('SmartMemory: vault note no longer exists');
-					}
+					void openNote(this.plugin.app, filePath).then((opened) => {
+						if (!opened) new Notice('SmartMemory: vault note no longer exists');
+					});
 				});
 			}
 		}
@@ -114,7 +112,7 @@ export class SupersessionsPanel extends SmartMemoryPanelBase {
 export function extractSupersessionRows(
 	neighbors: Array<{
 		item_id?: string;
-		content?: string;
+		content?: string | null;
 		link_type?: string;
 		direction?: string;
 	}>,

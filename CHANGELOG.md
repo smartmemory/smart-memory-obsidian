@@ -2,6 +2,26 @@
 
 All notable changes to the SmartMemory Obsidian plugin are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## 2.0.9 - 2026-12-25
+
+Fixes what the Obsidian community directory's review of 2.0.8 found (OBSIDIAN-PLUGIN-CURRENT-1).
+
+### Changed
+- **Settings can be found with Obsidian's settings search** (Obsidian 1.13 and later). Older versions show the same rows. "Advanced" is an ordinary group now, not one that folds.
+- **The graph pane's view choices are kept per vault** on Obsidian 1.8.7 and later, through Obsidian's own local storage. What you chose before is taken over once. They still do not sync.
+- Frontmatter is read with `yaml` instead of `js-yaml`. Four rare spellings read differently: a number written with underscores (`1_000`) is now text, an unknown tag (`!!name`) is ignored instead of refused, and a `!!set` or a list used as a key is read in another form.
+
+### Fixed
+- **A vault with its own configuration folder name is treated right.** The folder is excluded by default under its real name, and the API key warning names the real file. A stored list of excluded folders stays as it is.
+- **A save that the server stored but could not finish processing keeps its link to the note.** The current SDK reports it as an error.
+
+### Development
+- **A clone of this repository builds on its own**, with npm or pnpm. The SDK comes from npm (`@smartmemory/sdk-js` 2.0.28), and the graph package is a built copy in `vendor/graph` with its source commit and hashes (`scripts/vendor-graph.mjs` refreshes it).
+- `pnpm-lock.yaml` is committed and every bundled package has an exact version. A build stops when an input is not the pinned one, and the first line of `main.js` names the SDK version and the graph commit.
+- A release workflow, started by hand, builds on GitHub and attests the release files.
+- `eslint-plugin-obsidianmd`, the directory's rules, runs with 0 findings. No `any` is left in the source.
+- The styles no longer use `!important`, `:has`, clip paths or masks.
+
 ## 2.0.8 - 2026-12-25
 
 Checked and repaired for current Obsidian (OBSIDIAN-PLUGIN-CURRENT-1). Tested in the real app on Obsidian 1.16.2 and 1.5.3.

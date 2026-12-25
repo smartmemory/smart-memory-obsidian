@@ -1,5 +1,5 @@
 import type { App, TFile } from 'obsidian';
-import type { SmartMemoryClient } from '@smartmemory/sdk-js/core';
+import type { MemoryItem, MemoryNeighbor, MemoryRelation, SmartMemoryClient } from '@smartmemory/sdk-js/core';
 import type { MappingStore } from '../bridge/mapping-store';
 import type { SmartMemorySettings } from '../types';
 import { writeSmartMemoryFrontmatter, readSmartMemoryId } from '../bridge/frontmatter';
@@ -127,12 +127,12 @@ export class IngestService {
 	}
 
 	/** The server item for `id`, or null when it is gone (404, or a 200 naming no item). Other failures rethrow so the caller can retry. */
-	private async remoteItem(id: string): Promise<any | null> {
+	private async remoteItem(id: string): Promise<MemoryItem | null> {
 		try {
-			const remote: any = await this.client.memories.get(id);
+			const remote = await this.client.memories.get(id);
 			return remote?.item_id ? remote : null;
 		} catch (err) {
-			if ((err as any)?.status === 404) return null;
+			if (isNotFound(err)) return null;
 			throw err;
 		}
 	}
@@ -246,13 +246,12 @@ export class IngestService {
 				let unmatchedId: string | null = null;
 				if (existingId) {
 					try {
-						await (this.client as any).memories.delete(existingId);
+						await this.client.memories.delete(existingId);
 					} catch (err) {
 						// 404 = the item is already gone: this note no longer matches a
 						// server item. Other errors: log and proceed, orphaning is
 						// preferable to refusing to save the user's edited content.
-						const status = (err as any)?.status;
-						if (status === 404) {
+						if (isNotFound(err)) {
 							unmatchedId = existingId;
 						} else {
 							console.warn('[smartmemory] pre-ingest delete failed', existingId, err);
@@ -336,9 +335,9 @@ export class IngestService {
 		// /memory/{id}/neighbors and synthesize the entity list from the
 		// CONTAINS_ENTITY edges. We also fetch the item once for memory_type.
 		let memoryType: string | undefined;
-		let itemRelations: any[] = [];
+		let itemRelations: MemoryRelation[] = [];
 		try {
-			const item: any = await this.client.memories.get(itemId);
+			const item = await this.client.memories.get(itemId);
 			memoryType = item?.memory_type;
 			// MemoryItem.relations is sometimes populated directly by the
 			// pipeline (LLM extractor path). When present, prefer it over
@@ -357,9 +356,9 @@ export class IngestService {
 			}
 			if (excluded()) return;
 
-			let neighbors: any[] = [];
+			let neighbors: MemoryNeighbor[] = [];
 			try {
-				const resp: any = await (this.client.memories as any).getNeighbors(itemId);
+				const resp = await this.client.memories.getNeighbors(itemId);
 				neighbors = Array.isArray(resp?.neighbors) ? resp.neighbors : [];
 			} catch (err) {
 				console.warn('[smartmemory] enrichment neighbors error (will retry)', err);
@@ -367,7 +366,7 @@ export class IngestService {
 			}
 
 			const entityNeighbors = neighbors.filter(
-				(n: any) => String(n?.link_type || '').toUpperCase() === 'CONTAINS_ENTITY',
+				n => (n?.link_type || '').toUpperCase() === 'CONTAINS_ENTITY',
 			);
 
 			console.debug('[smartmemory] enrichment poll attempt', attempt + 1, {
@@ -389,8 +388,8 @@ export class IngestService {
 					return;
 				}
 
-				const entities = entityNeighbors.map((n: any) => ({
-					name: String(n.content || '').trim(),
+				const entities = entityNeighbors.map(n => ({
+					name: (n.content || '').trim(),
 					type: undefined as string | undefined,
 				})).filter(e => e.name.length > 0);
 
@@ -400,12 +399,12 @@ export class IngestService {
 				// surviving here that isn't CONTAINS_ENTITY is a real semantic
 				// link the user cares about (RELATES_TO, IS_A, WORKS_FOR, etc.).
 				const relationNeighbors = neighbors.filter(
-					(n: any) => String(n?.link_type || '').toUpperCase() !== 'CONTAINS_ENTITY',
+					n => (n?.link_type || '').toUpperCase() !== 'CONTAINS_ENTITY',
 				);
-				const derivedRelations = relationNeighbors.map((n: any) => ({
+				const derivedRelations = relationNeighbors.map(n => ({
 					subject: file.basename || file.name,
-					predicate: String(n.link_type || 'RELATES_TO').toLowerCase(),
-					object: String(n.content || n.item_id || '').trim(),
+					predicate: (n.link_type || 'RELATES_TO').toLowerCase(),
+					object: (n.content || n.item_id || '').trim(),
 				})).filter(r => !!r.object);
 				const relations = itemRelations.length > 0 ? itemRelations : derivedRelations;
 
@@ -489,8 +488,8 @@ export class IngestService {
 	}
 }
 
-function ingestContext(path: string, okf: OkfDocument | null): Record<string, any> {
-	const context: Record<string, any> = { origin: 'import:obsidian', source_path: path };
+function ingestContext(path: string, okf: OkfDocument | null): Record<string, unknown> {
+	const context: Record<string, unknown> = { origin: 'import:obsidian', source_path: path };
 	if (okf) {
 		context.okf = {
 			type: okf.type,
@@ -512,6 +511,10 @@ function stripLeadingFrontmatter(raw: string): string {
 	if (!raw.startsWith('---')) return raw;
 	const match = raw.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/);
 	return match ? raw.slice(match[0].length) : raw;
+}
+
+function isNotFound(err: unknown): boolean {
+	return (err as { status?: number } | null)?.status === 404;
 }
 
 function sleep(ms: number): Promise<void> {

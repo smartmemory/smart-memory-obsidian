@@ -1,8 +1,9 @@
-import { ItemView, WorkspaceLeaf, TFile, Notice } from 'obsidian';
+import { ItemView, WorkspaceLeaf, type TFile, Notice } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
 import { readSmartMemoryId } from '../bridge/frontmatter';
 import { RECALL_EXCLUDE_ORIGIN_PREFIXES } from '../services/search';
 import { entityNeighbors } from '../bridge/entity-edges';
+import { openNote } from '../util/open-note';
 import { isPathExcluded } from '../util/exclusions';
 import { resourceWorkspace } from '../bridge/resource-workspace';
 
@@ -71,12 +72,12 @@ export class EntityView extends ItemView {
 		}
 
 		try {
-			const item: any = await client.memories.get(itemId);
+			const item = await client.memories.get(itemId);
 			// Discard if a newer refresh has started during the await
 			if (seq !== this.refreshSeq) return;
 
 			let entities: Array<{ name: string; type?: string; entityId?: string }> = (item?.entities || [])
-				.map((e: any) => ({ name: e?.name, type: e?.type, entityId: e?.item_id }));
+				.map(e => ({ name: e?.name, type: e?.type, entityId: e?.item_id }));
 
 			// `item.entities` is only populated transiently in the immediate
 			// post-ingest GET response. After the graph is rebuilt, entities
@@ -88,11 +89,11 @@ export class EntityView extends ItemView {
 					root.createDiv({ cls: 'smartmemory-entity-empty', text: 'This note is in an excluded folder.' });
 					return;
 				}
-				const neighborsResp: any = await (client.memories as any).getNeighbors(itemId);
+				const neighborsResp = await client.memories.getNeighbors(itemId);
 				if (seq !== this.refreshSeq) return;
 				entities = entityNeighbors(neighborsResp?.neighbors || [])
 					.map(n => ({
-						name: typeof n.content === 'string' ? n.content : String(n.item_id ?? ''),
+						name: typeof n.content === 'string' ? n.content : n.item_id,
 						type: n.memory_type,
 						entityId: n.item_id,
 					}))
@@ -115,7 +116,7 @@ export class EntityView extends ItemView {
 				if (entity.type) {
 					chip.createSpan({ cls: 'smartmemory-entity-type', text: entity.type });
 				}
-				chip.addEventListener('click', () => this.showCrossNoteResults(entity, itemId, root));
+				chip.addEventListener('click', () => void this.showCrossNoteResults(entity, itemId, root));
 			}
 		} catch (err) {
 			if (seq !== this.refreshSeq) return;
@@ -159,24 +160,19 @@ export class EntityView extends ItemView {
 			for (const r of rows) {
 				const row = section.createDiv({ cls: 'smartmemory-entity-cross-result' });
 				const link = row.createEl('a', { text: r.label });
-				link.addEventListener('click', async () => {
-					const filePath = this.plugin.mappingStore.getFilePath(r.itemId);
-					if (filePath) {
-						const file = this.plugin.app.vault.getAbstractFileByPath(filePath);
-						if (file instanceof TFile) {
-							await this.plugin.app.workspace.getLeaf().openFile(file);
-							return;
-						}
-					}
-					new Notice('SmartMemory: this memory has no vault note.');
+				link.addEventListener('click', () => {
+					const path = this.plugin.mappingStore.getFilePath(r.itemId);
+					void (path ? openNote(this.plugin.app, path) : Promise.resolve(false)).then((opened) => {
+						if (!opened) new Notice('SmartMemory: this memory has no vault note.');
+					});
 				});
 			}
 		};
 
 		try {
 			if (entity.entityId) {
-				const resp: any = await (client.memories as any).getNeighbors(entity.entityId);
-				const neighbors: any[] = resp?.neighbors || [];
+				const resp = await client.memories.getNeighbors(entity.entityId);
+				const neighbors = resp?.neighbors || [];
 				// entityNeighbors accepts CONTAINS_ENTITY/MENTIONED_IN/MENTIONS and
 				// dedups by item_id; entity-to-entity edges are dropped by the
 				// item_id filter below (note id != entity id).

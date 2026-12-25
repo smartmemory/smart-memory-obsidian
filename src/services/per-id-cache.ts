@@ -65,7 +65,7 @@ export class PerIdCache {
 				throw err;
 			},
 		);
-		this.store.set(k, entry as Entry<unknown>);
+		this.store.set(k, entry);
 		return entry.promise;
 	}
 

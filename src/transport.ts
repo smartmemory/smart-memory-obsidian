@@ -12,7 +12,7 @@ import { requestUrl, RequestUrlResponse } from 'obsidian';
  */
 export function createObsidianFetch(): typeof fetch {
 	return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-		const url = typeof input === 'string' ? input : input.toString();
+		const url = input instanceof Request ? input.url : input.toString();
 
 		// AbortSignal pre-flight check. Obsidian's requestUrl does not support
 		// cancellation, so we can't interrupt an in-flight request, but we can
@@ -35,15 +35,16 @@ export function createObsidianFetch(): typeof fetch {
 				throw abortError(signal);
 			}
 			return toFetchResponse(result, url);
-		} catch (err: any) {
-			if (err?.name === 'AbortError') throw err;
+		} catch (err) {
+			const failure = (err ?? {}) as { name?: string; status?: unknown; message?: string };
+			if (failure.name === 'AbortError') throw err;
 			// requestUrl throws on non-2xx — convert to synthetic Response so
 			// BaseAPI._handleError can parse status + body normally
-			if (err && typeof err.status === 'number') {
+			if (typeof failure.status === 'number') {
 				return toFetchResponse(err as RequestUrlResponse, url);
 			}
 			// Network-level failure (offline, DNS, ECONNREFUSED)
-			throw new TypeError(`Network request failed: ${err?.message || err}`);
+			throw new TypeError(`Network request failed: ${failure.message || String(err)}`);
 		}
 	};
 }
@@ -93,7 +94,7 @@ function plainTextMessage(status: number, body: string): string {
 function toFetchResponse(result: RequestUrlResponse, url: string): Response {
 	const body = typeof result.text === 'string' ? result.text : '';
 	const ok = result.status >= 200 && result.status < 300;
-	const headers = new Headers(result.headers as Record<string, string>);
+	const headers = new Headers(result.headers);
 	// SDK BaseAPI._handleError reads text() for any non-JSON content type and
 	// falls back to a bare "HTTP <status>" when a declared-JSON body fails to
 	// parse. For a non-ok reply whose body is not JSON, present the clear
@@ -111,14 +112,12 @@ function toFetchResponse(result: RequestUrlResponse, url: string): Response {
 		status: result.status,
 		statusText: '',
 		headers,
-		json: async () => {
+		json: async (): Promise<unknown> => {
 			// Obsidian's `result.json` is a lazy getter that itself throws on a
 			// non-JSON body, so the read sits inside the same guard as the parse.
 			try {
-				if (result.json !== undefined && result.json !== null) {
-					return result.json;
-				}
-				return JSON.parse(body);
+				const parsed: unknown = result.json;
+				return parsed ?? (JSON.parse(body) as unknown);
 			} catch (err) {
 				if (err instanceof SyntaxError) {
 					throw new Error(notSmartMemoryMessage(url));

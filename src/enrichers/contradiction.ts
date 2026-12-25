@@ -2,6 +2,7 @@ import { MarkdownView, TFile, WorkspaceLeaf } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
 import { readSmartMemoryId } from '../bridge/frontmatter';
 import { LineageModal } from '../views/lineage-modal';
+import { openNote } from '../util/open-note';
 import { isPathExcluded } from '../util/exclusions';
 import { resourceWorkspace } from '../bridge/resource-workspace';
 
@@ -121,12 +122,7 @@ export class ContradictionBanner {
 				cls: 'smartmemory-banner-link',
 				text: otherFile.replace(/\.md$/, ''),
 			});
-			link.addEventListener('click', async () => {
-				const f = this.plugin.app.vault.getAbstractFileByPath(otherFile);
-				if (f instanceof TFile) {
-					await this.plugin.app.workspace.getLeaf().openFile(f);
-				}
-			});
+			link.addEventListener('click', () => void openNote(this.plugin.app, otherFile));
 		}
 
 		const lineageBtn = banner.createEl('button', {

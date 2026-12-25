@@ -19,8 +19,9 @@
  *     depth?: number;
  *   }
  */
-import { TFile, Notice, WorkspaceLeaf } from 'obsidian';
+import { Notice, WorkspaceLeaf } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
+import { openNote } from '../util/open-note';
 import { SmartMemoryPanelBase } from './panel-base';
 
 export const LINEAGE_PANEL_TYPE = 'smartmemory-lineage';
@@ -29,7 +30,7 @@ interface LineageItem {
 	item_id: string;
 	memory_type?: string;
 	confidence?: number;
-	content?: string;
+	content?: string | null;
 }
 
 interface LineageResponse {
@@ -103,14 +104,11 @@ export class LineagePanel extends SmartMemoryPanelBase {
 			const filePath = this.plugin.mappingStore.getFilePath(item.item_id);
 			if (filePath) {
 				const link = li.createEl('a', { text: 'Open vault note', href: '#' });
-				link.addEventListener('click', async (e) => {
+				link.addEventListener('click', (e) => {
 					e.preventDefault();
-					const file = this.plugin.app.vault.getAbstractFileByPath(filePath);
-					if (file instanceof TFile) {
-						await this.plugin.app.workspace.getLeaf().openFile(file);
-					} else {
-						new Notice('SmartMemory: vault note no longer exists');
-					}
+					void openNote(this.plugin.app, filePath).then((opened) => {
+						if (!opened) new Notice('SmartMemory: vault note no longer exists');
+					});
 				});
 			}
 		}

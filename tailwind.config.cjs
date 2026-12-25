@@ -9,9 +9,11 @@ module.exports = {
 	content: ['./src/**/*.{ts,tsx}', './vendor/graph/index.js'],
 	// Program code that only looks like a class name (`!visible`), not used as one.
 	blocklist: ['!visible', '!hidden', '!ring'],
-	theme: { extend: {} },
-	plugins: [],
+	theme: { extend: { fontFamily: { mono: 'var(--font-monospace)' } } },
+	// The plain property instead of Tailwind's `text-decoration-line`, which older engines know in part.
+	plugins: [({ addUtilities }) => addUtilities({ '.underline': { textDecoration: 'underline' } })],
 	corePlugins: {
 		preflight: false, // Don't reset Obsidian's base styles
+		textDecoration: false, // Replaced above
 	},
 };

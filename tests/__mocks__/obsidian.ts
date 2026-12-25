@@ -119,7 +119,12 @@ export class Plugin {
 export class PluginSettingTab {
 	app: any;
 	plugin: any;
-	containerEl: any;
+	containerEl: any = document.createElement('div');
+	constructor(app?: any, plugin?: any) {
+		this.app = app;
+		this.plugin = plugin;
+	}
+	update(): void {}
 }
 
 /**
@@ -181,9 +186,65 @@ export class TFile extends TAbstractFile {
 /** Notes outside the vault, Obsidian 1.14.4 and later. */
 export class TExternalFile extends TFile {}
 
-/** The stand-in behaves like the current app. */
-export function requireApiVersion(_version: string): boolean {
-	return true;
+const CURRENT_APP = '99.0.0';
+let appVersion = CURRENT_APP;
+
+/** The stand-in behaves like the current app, unless a test asks for an older one. */
+export function setAppVersion(version: string = CURRENT_APP): void {
+	appVersion = version;
+}
+
+export function requireApiVersion(version: string): boolean {
+	return appVersion.localeCompare(version, 'en', { numeric: true }) >= 0;
+}
+
+/** One control of a settings row. Every setter is recorded, `change` plays the user. */
+export class Control {
+	value: unknown;
+	options: Record<string, string> = {};
+	inputEl = document.createElement('input');
+	private onChangeFn: (value: any) => unknown = () => undefined;
+	private onClickFn: () => unknown = () => undefined;
+
+	setValue(value: unknown): this { this.value = value; return this; }
+	setPlaceholder(_text: string): this { return this; }
+	setButtonText(_text: string): this { return this; }
+	setLimits(_min: number, _max: number, _step: number): this { return this; }
+	setDynamicTooltip(): this { return this; }
+	addOption(key: string, label: string): this { this.options[key] = label; return this; }
+	onChange(fn: (value: any) => unknown): this { this.onChangeFn = fn; return this; }
+	onClick(fn: () => unknown): this { this.onClickFn = fn; return this; }
+	change(value: unknown): unknown { this.value = value; return this.onChangeFn(value); }
+	click(): unknown { return this.onClickFn(); }
+}
+
+export class Setting {
+	/** Every row drawn since a test last emptied this list. */
+	static drawn: Setting[] = [];
+	name = '';
+	desc = '';
+	heading = false;
+	controls: Control[] = [];
+	settingEl: HTMLElement;
+
+	constructor(containerEl: HTMLElement) {
+		this.settingEl = containerEl.appendChild(document.createElement('div'));
+		Setting.drawn.push(this);
+	}
+	setName(name: string): this { this.name = name; return this; }
+	setDesc(desc: string): this { this.desc = desc; return this; }
+	setHeading(): this { this.heading = true; return this; }
+	addText(fn: (c: Control) => unknown): this { return this.add(fn); }
+	addToggle(fn: (c: Control) => unknown): this { return this.add(fn); }
+	addDropdown(fn: (c: Control) => unknown): this { return this.add(fn); }
+	addSlider(fn: (c: Control) => unknown): this { return this.add(fn); }
+	addButton(fn: (c: Control) => unknown): this { return this.add(fn); }
+	private add(fn: (c: Control) => unknown): this {
+		const control = new Control();
+		this.controls.push(control);
+		fn(control);
+		return this;
+	}
 }
 
 export class TFolder {

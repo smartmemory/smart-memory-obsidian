@@ -1,4 +1,4 @@
-import type { SmartMemoryClient } from '@smartmemory/sdk-js/core';
+import type { MemoryItem, SmartMemoryClient } from '@smartmemory/sdk-js/core';
 
 export interface SearchOptions {
 	query: string;
@@ -54,14 +54,14 @@ export class SearchService {
 	async search(opts: SearchOptions): Promise<SearchResult[]> {
 		// SDK contract: search(query: string, options). The SDK maps camelCase
 		// options such as `topK` and `multiHop` to the server's snake_case body.
-		const sdkOpts: any = { topK: opts.topK ?? 10 };
+		const sdkOpts: { topK: number; memoryType?: string; multiHop?: boolean } = { topK: opts.topK ?? 10 };
 		if (opts.memoryType) sdkOpts.memoryType = opts.memoryType;
 		if (opts.multiHop) sdkOpts.multiHop = true;
 
-		const raw: any = await this.client.memories.search(opts.query, sdkOpts);
+		const raw = await this.client.memories.search(opts.query, sdkOpts);
 		// /memory/search returns { items: [...] } in newer servers; older
 		// shape returned the array directly. Handle both.
-		const results: any[] = Array.isArray(raw)
+		const results: MemoryItem[] = Array.isArray(raw)
 			? raw
 			: Array.isArray(raw?.items)
 				? raw.items
@@ -78,7 +78,7 @@ export class SearchService {
 		const seenContent = new Set<string>();
 		const excludePrefixes = opts.excludeOriginPrefixes ?? [];
 		return results
-			.filter((item: any) => {
+			.filter((item) => {
 				const origin = item.origin || '';
 				if (opts.originPrefix && !origin.startsWith(opts.originPrefix)) return false;
 				// Only filter by exclude prefixes when origin is set — empty
@@ -100,7 +100,7 @@ export class SearchService {
 	}
 }
 
-function toSearchResult(item: any): SearchResult {
+function toSearchResult(item: MemoryItem): SearchResult {
 	const cleaned = stripLeadingYaml(item.content || '');
 	return {
 		itemId: item.item_id,

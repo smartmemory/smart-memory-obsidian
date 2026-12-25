@@ -1,7 +1,8 @@
-import { ItemView, WorkspaceLeaf, Notice, TFile } from 'obsidian';
+import { ItemView, WorkspaceLeaf, Notice } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
 import type { SearchResult } from '../services/search';
 import { RECALL_EXCLUDE_ORIGIN_PREFIXES } from '../services/search';
+import { openNote } from '../util/open-note';
 import { handleQuotaError } from '../util/quota-errors';
 
 export const SEARCH_VIEW_TYPE = 'smartmemory-search';
@@ -178,7 +179,7 @@ export class SearchView extends ItemView {
 			card.createDiv({ cls: 'smartmemory-search-title', text: result.title });
 			card.createDiv({ cls: 'smartmemory-search-snippet', text: result.snippet });
 
-			card.addEventListener('click', () => this.onResultClick(result));
+			card.addEventListener('click', () => void this.onResultClick(result));
 		}
 	}
 
@@ -189,13 +190,7 @@ export class SearchView extends ItemView {
 
 	private async onResultClick(result: SearchResult): Promise<void> {
 		const filePath = this.plugin.mappingStore.getFilePath(result.itemId);
-		if (filePath) {
-			const file = this.plugin.app.vault.getAbstractFileByPath(filePath);
-			if (file instanceof TFile) {
-				await this.plugin.app.workspace.getLeaf().openFile(file);
-				return;
-			}
-		}
+		if (filePath && await openNote(this.plugin.app, filePath)) return;
 		new Notice('SmartMemory: this memory has no vault note. Future feature: create one.');
 	}
 }

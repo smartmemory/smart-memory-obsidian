@@ -20,6 +20,9 @@ type RelationInput = {
 	object?: string;
 } | string;
 
+/** A note's YAML as Obsidian hands it over: any key, any value. */
+export type Frontmatter = Record<string, unknown>;
+
 const LEGACY_KEYS = [
 	'smartmemory_id',
 	'smartmemory_type',
@@ -48,7 +51,7 @@ export async function writeSmartMemoryFrontmatter(
 				? 'SmartMemory Lite did not report its OKF namespace (/health okf_namespace); update SmartMemory Lite to write note ids'
 				: 'SmartMemory resource workspace must be non-empty');
 		}
-		await app.fileManager.processFrontMatter(file, (fm) => {
+		await app.fileManager.processFrontMatter(file, (fm: Frontmatter) => {
 			if (fm.smartmemory !== undefined && fm.smartmemory !== null && !isMapping(fm.smartmemory)) {
 				console.warn('[smartmemory] Rejecting invalid OKF smartmemory extension: expected a mapping', fm.smartmemory);
 				throw new Error('OKF smartmemory extension must be a mapping');
@@ -73,7 +76,7 @@ export async function writeSmartMemoryFrontmatter(
 
 /** Resolve an item id from native OKF resource, with warned legacy fallback. */
 export function readSmartMemoryId(app: App, file: TFile, workspaceId: string): string | null {
-	const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
+	const frontmatter: Frontmatter | undefined = app.metadataCache.getFileCache(file)?.frontmatter;
 	if (!frontmatter) return null;
 	if (typeof frontmatter.resource === 'string') {
 		try {
@@ -120,7 +123,7 @@ export async function clearSmartMemoryFrontmatter(
 ): Promise<{ ok: true } | { ok: false; error: Error }> {
 	if (isPathExcluded(file.path, settings, 'purge-frontmatter-clear')) return { ok: true };
 	try {
-		await app.fileManager.processFrontMatter(file, (fm) => {
+		await app.fileManager.processFrontMatter(file, (fm: Frontmatter) => {
 			delete fm.resource;
 			delete fm.smartmemory;
 			for (const key of LEGACY_KEYS) delete fm[key];
@@ -132,7 +135,7 @@ export async function clearSmartMemoryFrontmatter(
 }
 
 /** Migrate legacy proprietary keys in-place without replacing nested extensions. */
-export function migrateLegacyFrontmatter(fm: Record<string, any>, workspace: string): boolean {
+export function migrateLegacyFrontmatter(fm: Frontmatter, workspace: string): boolean {
 	const legacy = LEGACY_KEYS.filter(key => Object.prototype.hasOwnProperty.call(fm, key));
 	if (legacy.length === 0) return false;
 	console.warn(`[smartmemory] Migrating legacy OKF frontmatter keys: ${legacy.sort().join(', ')}`);
@@ -200,7 +203,7 @@ function smartMemoryExtensionEnabled(settings: SmartMemorySettings): boolean {
 	return settings.writeSmartMemoryExtension ?? settings.writeFrontmatterEnrichment ?? false;
 }
 
-function ensureExtension(fm: Record<string, any>): Record<string, any> {
+function ensureExtension(fm: Frontmatter): Frontmatter {
 	if (fm.smartmemory === undefined || fm.smartmemory === null) fm.smartmemory = {};
 	if (!isMapping(fm.smartmemory)) {
 		console.warn('[smartmemory] Rejecting invalid OKF smartmemory extension: expected a mapping', fm.smartmemory);
@@ -209,15 +212,15 @@ function ensureExtension(fm: Record<string, any>): Record<string, any> {
 	return fm.smartmemory;
 }
 
-function mergeEdges(extension: Record<string, any>, additions: Array<Record<string, unknown>>): void {
+function mergeEdges(extension: Frontmatter, additions: Array<Record<string, unknown>>): void {
 	if (extension.edges !== undefined && !Array.isArray(extension.edges)) {
 		console.warn('[smartmemory] Rejecting invalid OKF smartmemory.edges: expected an array', extension.edges);
 		throw new Error('OKF smartmemory.edges must be an array');
 	}
-	const edges = extension.edges === undefined ? [] : [...extension.edges];
-	const seen = new Set(edges.map((edge: any) => `${edge?.type}\u0000${edge?.target}`));
+	const edges: unknown[] = extension.edges === undefined ? [] : [...extension.edges as unknown[]];
+	const seen = new Set(edges.map(edgeKey));
 	for (const edge of additions) {
-		const key = `${edge.type}\u0000${edge.target}`;
+		const key = edgeKey(edge);
 		if (seen.has(key)) continue;
 		edges.push(edge);
 		seen.add(key);
@@ -225,7 +228,13 @@ function mergeEdges(extension: Record<string, any>, additions: Array<Record<stri
 	extension.edges = edges;
 }
 
-function isMapping(value: unknown): value is Record<string, any> {
+/** Two edges are the same when they have the same type and target. */
+export function edgeKey(edge: unknown): string {
+	const { type, target } = isMapping(edge) ? edge : {};
+	return JSON.stringify([type, target]);
+}
+
+export function isMapping(value: unknown): value is Frontmatter {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 

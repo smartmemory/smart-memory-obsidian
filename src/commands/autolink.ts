@@ -1,4 +1,5 @@
 import { Notice } from 'obsidian';
+import type { MemoryEntity } from '@smartmemory/sdk-js/core';
 import type SmartMemoryPlugin from '../main';
 import { findEntityMentions, EntityCandidate } from '../bridge/wikilinks';
 import { AutolinkModal } from '../views/autolink-modal';
@@ -38,25 +39,25 @@ export function registerAutolinkCommand(plugin: SmartMemoryPlugin): void {
 			// live as separate nodes connected via MENTIONS/MENTIONED_IN edges
 			// and `item.entities` returns null. Fall back to /neighbors —
 			// same pattern the entity sidebar uses (see views/entity-view.ts).
-			let entities: Array<{ name: string; type?: string }> = [];
+			let entities: MemoryEntity[] = [];
 			try {
-				const item: any = await client.memories.get(itemId);
+				const item = await client.memories.get(itemId);
 				entities = (item?.entities || [])
-					.map((e: any) => ({ name: e?.name, type: e?.type }))
-					.filter((e: any) => e.name);
+					.map(e => ({ name: e?.name, type: e?.type }))
+					.filter(e => e.name);
 
 				if (entities.length === 0) {
 					if (isPathExcluded(file.path, plugin.settings, 'autolink-command', true)) return;
-					const neighborsResp: any = await (client.memories as any).getNeighbors(itemId);
+					const neighborsResp = await client.memories.getNeighbors(itemId);
 					entities = entityNeighbors(neighborsResp?.neighbors || [])
 						.map(n => ({
-							name: typeof n.content === 'string' ? n.content : String(n.item_id ?? ''),
+							name: typeof n.content === 'string' ? n.content : n.item_id,
 							type: n.memory_type,
 						}))
 						.filter(e => e.name);
 				}
 			} catch (err) {
-				new Notice(`SmartMemory: failed to fetch entities — ${err instanceof Error ? err.message : err}`);
+				new Notice(`SmartMemory: failed to fetch entities — ${err instanceof Error ? err.message : String(err)}`);
 				return;
 			}
 

@@ -12,8 +12,8 @@ tests/e2e-electron/run-linux.sh panels                               # one spec,
 ```
 
 It needs Docker and nothing else. Each run makes one container (4 GB, 3 processors)
-with its own virtual display, copies the last commit of this checkout and of the
-graph and SDK checkouts into it, builds the plugin, fetches Obsidian for Linux and
+with its own virtual display, copies the last commit of this checkout into it,
+installs its packages from npm, builds the plugin, fetches Obsidian for Linux and
 removes the container at the end. Nothing of the machine is mounted and no port is
 opened. **Commit first: uncommitted changes are not tested** (it warns). Setup takes
 about 4 minutes, the specs about 2 per version. Pictures of the graph pane and

@@ -598,21 +598,23 @@
  * Tailwind utilities, redirect to Obsidian variables. The ::before and
  * specific selectors aim at the structural classes used by Toolbar,
  * SearchBar, FilterPanel, DetailPanel, OperationsBar, OriginLegend.
+ * The view's class is repeated so that these win over every utility, the
+ * dark and hover ones included, without the important flag.
  */
-.smartmemory-graph-view [class*="bg-slate-"],
-.smartmemory-graph-view [class*="bg-gray-"],
-.smartmemory-graph-view [class*="bg-zinc-"] {
-	background-color: var(--background-secondary) !important;
+.smartmemory-graph-view.smartmemory-graph-view.smartmemory-graph-view [class*="bg-slate-"],
+.smartmemory-graph-view.smartmemory-graph-view.smartmemory-graph-view [class*="bg-gray-"],
+.smartmemory-graph-view.smartmemory-graph-view.smartmemory-graph-view [class*="bg-zinc-"] {
+	background-color: var(--background-secondary);
 }
 
-.smartmemory-graph-view [class*="text-slate-"],
-.smartmemory-graph-view [class*="text-gray-"] {
-	color: var(--text-normal) !important;
+.smartmemory-graph-view.smartmemory-graph-view.smartmemory-graph-view [class*="text-slate-"],
+.smartmemory-graph-view.smartmemory-graph-view.smartmemory-graph-view [class*="text-gray-"] {
+	color: var(--text-normal);
 }
 
-.smartmemory-graph-view [class*="border-slate-"],
-.smartmemory-graph-view [class*="border-gray-"] {
-	border-color: var(--background-modifier-border) !important;
+.smartmemory-graph-view.smartmemory-graph-view.smartmemory-graph-view [class*="border-slate-"],
+.smartmemory-graph-view.smartmemory-graph-view.smartmemory-graph-view [class*="border-gray-"] {
+	border-color: var(--background-modifier-border);
 }
 
 .smartmemory-graph-view input,

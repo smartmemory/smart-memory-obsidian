@@ -1,6 +1,6 @@
-import { App, PluginSettingTab, Setting, Notice, requireApiVersion } from 'obsidian';
+import { App, PluginSettingTab, Setting, Notice, requireApiVersion, type SettingDefinitionItem } from 'obsidian';
 import type SmartMemoryPlugin from './main';
-import { LITE_DAEMON_URL, LITE_API_URL_DESC } from './types';
+import { settingsGroups, type SettingsHost } from './settings-rows';
 
 const TEXT_DEBOUNCE_MS = 500;
 
@@ -59,232 +59,38 @@ export class SmartMemorySettingTab extends PluginSettingTab {
 		}
 	}
 
-	display(): void {
-		const { containerEl } = this;
-		containerEl.empty();
-
-		const securityWarning = containerEl.createDiv({ cls: 'smartmemory-warning' });
-		securityWarning.setText(
-			'Your API key is stored locally in plaintext. If you sync your vault via git, ' +
-			`add \`${this.app.vault.configDir}/plugins/${this.plugin.manifest.id}/data.json\` to \`.gitignore\`.`
-		);
-
-		// Auth
-		new Setting(containerEl).setName('Connection').setHeading();
-
-		// DIST-OBSIDIAN-LITE-1: Cloud / Lite mode radio
-		new Setting(containerEl)
-			.setName('Mode')
-			.setDesc('Cloud uses api.smartmemory.ai (requires API key). Local runs against the smartmemory daemon on this machine (no key needed).')
-			.addDropdown(dd => dd
-				.addOption('cloud', 'Cloud')
-				.addOption('lite', 'Local (lite)')
-				.setValue(this.plugin.settings.mode)
-				.onChange((value) => {
-					const newMode = (value === 'lite' ? 'lite' : 'cloud') as 'cloud' | 'lite';
-					const switching = this.plugin.settings.mode !== newMode;
-					this.plugin.settings.mode = newMode;
-					if (switching) {
-						// Sensible defaults when toggling: lite → daemon URL,
-						// cloud → hosted URL. Only overwrite if the user is on
-						// the *other* mode's default (so a custom URL survives).
-						if (newMode === 'lite' && this.plugin.settings.apiUrl === 'https://api.smartmemory.ai') {
-							this.plugin.settings.apiUrl = LITE_DAEMON_URL;
-						} else if (newMode === 'cloud' && this.plugin.settings.apiUrl === LITE_DAEMON_URL) {
-							this.plugin.settings.apiUrl = 'https://api.smartmemory.ai';
-						}
-					}
-					// Save synchronously so initClient() runs against the new mode
-					// before the user can interact with the re-rendered tab. Using
-					// debouncedSave here would orphan the timer when display()
-					// rebuilds the dropdown, causing a double-save.
-					void this.plugin.saveSettings();
-					this.display();  // re-render so API key field hides/shows
-				}));
-
-		new Setting(containerEl)
-			.setName('API URL')
-			.setDesc(this.plugin.settings.mode === 'lite'
-				? LITE_API_URL_DESC
-				: 'SmartMemory service endpoint')
-			.addText(text => text
-				.setPlaceholder(this.plugin.settings.mode === 'lite' ? LITE_DAEMON_URL : 'https://api.smartmemory.ai')
-				.setValue(this.plugin.settings.apiUrl)
-				.onChange((value) => {
-					this.plugin.settings.apiUrl = value || (this.plugin.settings.mode === 'lite' ? LITE_DAEMON_URL : 'https://api.smartmemory.ai');
-					this.debouncedSave();
-				}));
-
-		// API key field is hidden in lite mode — daemon has no auth, key is meaningless.
-		if (this.plugin.settings.mode !== 'lite') {
-			new Setting(containerEl)
-				.setName('API key')
-				.setDesc('Generate from your SmartMemory web UI. Or set SMARTMEMORY_API_KEY env var.')
-				.addText(text => {
-					text.setPlaceholder('sm_...')
-						.setValue(this.plugin.settings.apiKey)
-						.onChange((value) => {
-							this.plugin.settings.apiKey = value;
-							this.debouncedSave();
-						});
-					// Mask the secret while editing
-					text.inputEl.type = 'password';
-					text.inputEl.autocomplete = 'off';
-				});
-		} else {
-			const liteHelp = containerEl.createDiv({ cls: 'setting-item' });
-			liteHelp.createEl('div', {
-				cls: 'setting-item-info',
-				text: 'Local mode runs against smartmemory daemon on this machine — no API key required.',
-			});
-		}
-
-		new Setting(containerEl)
-			.setName('Test connection')
-			.addButton(btn => btn
-				.setButtonText('Test')
-				.onClick(async () => {
-					// Flush any pending debounced save so the client is reinitialized
-					// against the freshly-edited settings before we test the connection.
-					await this.flushPendingSave();
-					const ok = await this.plugin.testConnection();
-					new Notice(ok ? 'SmartMemory: connected' : 'SmartMemory: connection failed');
-				}));
-
-		// Advanced — workspace ID is auto-discovered from /auth/me on first
-		// connect; only power users in multi-workspace tenants need to override.
-		const advanced = containerEl.createEl('details', { cls: 'smartmemory-advanced' });
-		advanced.createEl('summary', { text: 'Advanced' });
-		new Setting(advanced)
-			.setName('Workspace ID override')
-			.setDesc('Leave blank to use the workspace your API key is bound to. Set only when you belong to multiple workspaces and want to target a non-default one.')
-			.addText(text => {
-				text.setPlaceholder('Auto-discovered')
-					.setValue(this.plugin.settings.workspaceId)
-					.onChange((value) => {
-						this.plugin.settings.workspaceId = value.trim();
-						this.debouncedSave();
-					});
-			});
-
-		// Ingest
-		new Setting(containerEl).setName('Ingest').setHeading();
-
-		new Setting(containerEl)
-			.setName('Auto-ingest on save')
-			.setDesc('Automatically ingest notes after editing (debounced)')
-			.addToggle(t => t
-				.setValue(this.plugin.settings.autoIngestOnSave)
-				.onChange(async (v) => {
-					this.plugin.settings.autoIngestOnSave = v;
-					await this.plugin.saveSettings();
-				}));
-
-		new Setting(containerEl)
-			.setName('Auto-ingest on create')
-			.setDesc('Ingest new notes when created')
-			.addToggle(t => t
-				.setValue(this.plugin.settings.autoIngestOnCreate)
-				.onChange(async (v) => {
-					this.plugin.settings.autoIngestOnCreate = v;
-					await this.plugin.saveSettings();
-				}));
-
-		new Setting(containerEl)
-			.setName('Exclude folders')
-			.setDesc('Comma-separated path prefixes excluded from all note sends and edits (e.g. templates/, archive/). Case-insensitive, including subfolders. Without a trailing /, an entry also matches sibling names that start with it. Add / to match only that folder and its subfolders.')
-			.addText(text => text
-				.setValue(this.plugin.settings.excludeFolders.join(','))
-				.onChange((value) => {
-					this.plugin.settings.excludeFolders = value.split(',').map(s => s.trim()).filter(Boolean);
-					this.debouncedSave();
-				}));
-
-		// Frontmatter
-		new Setting(containerEl).setName('Frontmatter').setHeading();
-
-		this.addToggle(
-			containerEl,
-			'Keep notes OKF-conformant',
-			'Writes native OKF type and resource fields. Resource links each note version to its SmartMemory item and is required for contextual panels and mapping recovery.',
-			'okfConformance',
-		);
-		this.addToggle(
-			containerEl,
-			'Write SmartMemory OKF extension',
-			'Adds optional extracted entities and typed graph edges under one nested smartmemory block. Existing unknown extension keys are preserved.',
-			'writeSmartMemoryExtension',
-		);
-
-		// Suggestions
-		new Setting(containerEl).setName('Inline suggestions').setHeading();
-
-		this.addToggle(containerEl, 'Enable inline suggestions', 'Show related-memory suggestions while typing (off by default)', 'inlineSuggestionsEnabled');
-
-		new Setting(containerEl)
-			.setName('Suggestion frequency')
-			.setDesc('How aggressively to surface suggestions while typing')
-			.addDropdown(d => d
-				.addOption('aggressive', 'Aggressive (1s)')
-				.addOption('balanced', 'Balanced (2s)')
-				.addOption('minimal', 'Minimal (5s)')
-				.setValue(this.plugin.settings.suggestionFrequency)
-				.onChange(async (value) => {
-					this.plugin.settings.suggestionFrequency = value as any;
-					await this.plugin.saveSettings();
-				}));
-
-		// Contradiction detection
-		new Setting(containerEl).setName('Contradiction detection').setHeading();
-
-		this.addToggle(containerEl, 'Show supersession banner', 'Warn when a note has been superseded', 'contradictionBannerEnabled');
-
-		// Graph
-		new Setting(containerEl).setName('Knowledge graph').setHeading();
-
-		new Setting(containerEl)
-			.setName('Default hops')
-			.setDesc('Default neighborhood depth for the graph pane')
-			.addSlider(s => {
-				s.setLimits(1, 3, 1)
-					.setValue(this.plugin.settings.graphDefaultHops)
-					.onChange(async (v) => {
-						this.plugin.settings.graphDefaultHops = v;
-						await this.plugin.saveSettings();
-					});
-				// Obsidian 1.13.1 shows the value on every slider by itself and
-				// deprecates this call; older apps still need it.
-				if (!requireApiVersion('1.13.1')) s.setDynamicTooltip();
-			});
-
-		new Setting(containerEl)
-			.setName('Max nodes')
-			.setDesc('Maximum nodes shown in the graph pane')
-			.addText(text => text
-				.setValue(String(this.plugin.settings.graphMaxNodes))
-				.onChange((value) => {
-					const n = parseInt(value, 10);
-					if (!isNaN(n) && n > 0) {
-						this.plugin.settings.graphMaxNodes = n;
-						this.debouncedSave();
-					}
-				}));
+	getSettingDefinitions(): SettingDefinitionItem[] {
+		return settingsGroups(this.host());
 	}
 
-	private addToggle(
-		containerEl: HTMLElement,
-		name: string,
-		desc: string,
-		key: keyof typeof this.plugin.settings,
-	): void {
-		new Setting(containerEl)
-			.setName(name)
-			.setDesc(desc)
-			.addToggle(t => t
-				.setValue(this.plugin.settings[key] as boolean)
-				.onChange(async (v) => {
-					(this.plugin.settings as any)[key] = v;
-					await this.plugin.saveSettings();
-				}));
+	/** Obsidian before 1.13 calls this instead of reading the definitions. */
+	display(): void {
+		this.drawRows();
+	}
+
+	private drawRows(): void {
+		const { containerEl } = this;
+		containerEl.empty();
+		for (const group of settingsGroups(this.host())) {
+			new Setting(containerEl).setName(group.heading).setHeading();
+			for (const row of group.items) row.render(new Setting(containerEl));
+		}
+	}
+
+	private host(): SettingsHost {
+		return {
+			plugin: this.plugin,
+			saveSoon: () => this.debouncedSave(),
+			redraw: () => {
+				if (requireApiVersion('1.13.0')) this.update();
+				else this.drawRows();
+			},
+			testConnection: async () => {
+				// A key typed a moment ago is saved first, so the test uses it.
+				await this.flushPendingSave();
+				const ok = await this.plugin.testConnection();
+				new Notice(ok ? 'SmartMemory: connected' : 'SmartMemory: connection failed');
+			},
+		};
 	}
 }
