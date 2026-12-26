@@ -117,13 +117,13 @@ function toSearchResult(item: MemoryItem): SearchResult {
 function makeSnippet(content: string, maxLen: number = 200): string {
 	const trimmed = content.trim();
 	if (trimmed.length <= maxLen) return trimmed;
-	return trimmed.slice(0, maxLen).trimEnd() + '…';
+	return trimmed.slice(0, maxLen).replace(/\s+$/, '') + '…';
 }
 
 function makeTitle(content: string, maxLen: number = 60): string {
 	const firstLine = content.trim().split(/\r?\n/, 1)[0] ?? '';
 	if (firstLine.length <= maxLen) return firstLine || '(untitled)';
-	return firstLine.slice(0, maxLen).trimEnd() + '…';
+	return firstLine.slice(0, maxLen).replace(/\s+$/, '') + '…';
 }
 
 /**

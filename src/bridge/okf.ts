@@ -144,7 +144,7 @@ export function renderOkf(doc: OkfDocument): string {
 	}
 	const extension = omitDefaults(doc.smartmemory);
 	if (isMapping(extension) && Object.keys(extension).length > 0) frontmatter.smartmemory = extension;
-	const yaml = renderYamlMapping(frontmatter).trimEnd();
+	const yaml = renderYamlMapping(frontmatter).replace(/\s+$/, '');
 	const body = doc.body.replace(/^\n+/, '');
 	return `---\n${yaml}\n---\n${body ? `\n${body}` : ''}`;
 }

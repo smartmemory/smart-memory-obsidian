@@ -2,6 +2,14 @@
 
 All notable changes to the SmartMemory Obsidian plugin are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## 2.0.11 - 2026-12-26
+
+Fixes what the Obsidian community directory's review of 2.0.10 found (OBSIDIAN-PLUGIN-CURRENT-1). Nothing changes for users.
+
+### Development
+- The source type-checks without Node's type package, which the directory's scanner does not have. Its eight "unsafe" warnings came from three uses of `trimEnd` and one of `process`.
+- `tsconfig.json` leaves such packages out (`"types": []`), so the lint here reports what the scanner reports.
+
 ## 2.0.10 - 2026-12-26
 
 Fixes what the Obsidian community directory's review of 2.0.9 found (OBSIDIAN-PLUGIN-CURRENT-1).

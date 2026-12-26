@@ -374,7 +374,9 @@ export default class SmartMemoryPlugin extends Plugin {
 	 * SMARTMEMORY_API_KEY > settings.apiKey
 	 */
 	private resolveApiKey(): string {
-		const envKey = (typeof process !== 'undefined' && process.env?.SMARTMEMORY_API_KEY) || '';
+		// Desktop only: a phone has no environment.
+		const { process } = window as unknown as { process?: { env?: Record<string, string | undefined> } };
+		const envKey = process?.env?.SMARTMEMORY_API_KEY ?? '';
 		return envKey || this.settings.apiKey;
 	}
 
