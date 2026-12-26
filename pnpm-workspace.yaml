@@ -1,0 +1,10 @@
+# pnpm 9 wants the packages named.
+packages:
+  - '.'
+# esbuild's install script checks its binary. pnpm 11 and later stop the install
+# when a package has a script that is neither allowed nor refused here.
+allowBuilds:
+  esbuild: true
+# The same for pnpm 10.
+onlyBuiltDependencies:
+  - esbuild

@@ -79,7 +79,7 @@ explains that the note is empty. Folder summaries count empty notes as skipped.
 
 ## Compatibility
 
-- Obsidian **1.5.3** and above. Version 2.0.9 was tested in the real app on 1.5.3 (the oldest 1.5 desktop build Obsidian still publishes) and on 1.16.2.
+- Obsidian **1.7.4** and above. Version 2.0.10 was tested in the real app on 1.7.4 and on 1.16.2. On an older Obsidian you get plugin version 2.0.9.
 - A vault you open for the first time asks whether you trust its author. Choose "Trust author and enable plugins", otherwise Obsidian keeps every community plugin off.
 - Desktop and mobile (the plugin sets `isDesktopOnly: false`). Mobile is supported, but the graph pane uses more bandwidth than the rest.
 

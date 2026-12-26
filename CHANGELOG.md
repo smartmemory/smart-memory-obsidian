@@ -2,6 +2,17 @@
 
 All notable changes to the SmartMemory Obsidian plugin are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## 2.0.10 - 2026-12-26
+
+Fixes what the Obsidian community directory's review of 2.0.9 found (OBSIDIAN-PLUGIN-CURRENT-1).
+
+### Changed
+- **The oldest supported Obsidian is now 1.7.4** (was 1.5.3). Showing a side panel uses a function that Obsidian documents from 1.7.2 on, and 1.7.4 is the first desktop build after it that Obsidian still publishes. Older apps are offered plugin version 2.0.9.
+
+### Development
+- **A clean checkout installs with pnpm 11 and later.** They stop when a package has an install script that nobody allowed, here esbuild. `pnpm-workspace.yaml` allows it. Checked with pnpm 9, 10, 11 and 12.
+- The lint also runs the plain `no-misused-promises` rule, as the directory's scanner does, with 0 findings.
+
 ## 2.0.9 - 2026-12-25
 
 Fixes what the Obsidian community directory's review of 2.0.8 found (OBSIDIAN-PLUGIN-CURRENT-1).

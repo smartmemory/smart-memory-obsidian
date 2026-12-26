@@ -46,7 +46,7 @@ export function settingsGroups(host: SettingsHost): SettingsGroup[] {
 // Building blocks
 // ============================================================================
 
-function row(name: string, desc: string, addControl: (setting: Setting) => void): SettingsRow {
+function row(name: string, desc: string, addControl: (setting: Setting) => unknown): SettingsRow {
 	return {
 		name,
 		desc,

@@ -1,13 +1,13 @@
 # Tier 2 E2E — Real Obsidian Electron Harness
 
-**Status:** BUILT (2026-06-05), on Obsidian 1.16.2 and 1.5.3 since 2.0.8 (2026-12-25).
+**Status:** BUILT (2026-06-05), on Obsidian 1.16.2 and 1.7.4 since 2.0.10 (2026-12-26).
 **Tracked by:** [`DIST-OBSIDIAN-E2E-2`](../../../smart-memory-docs/docs/features/DIST-OBSIDIAN-E2E-2/plan.md).
 
 **The normal way, also on a Mac.** One command, no window on your screen:
 
 ```bash
 tests/e2e-electron/run-linux.sh                                      # all specs, current Obsidian
-OBSIDIAN_VERSION="1.16.2 1.5.3" tests/e2e-electron/run-linux.sh      # before a release: both versions
+OBSIDIAN_VERSION="1.16.2 1.7.4" tests/e2e-electron/run-linux.sh      # before a release: both versions
 tests/e2e-electron/run-linux.sh panels                               # one spec, arguments go to Playwright
 ```
 
@@ -27,7 +27,7 @@ the printed number before you look for a new bug, and do not raise the limit.
 Settings of the specs themselves:
 
 ```bash
-# env: OBSIDIAN_VERSION=1.5.3  another version listed in obsidian-versions.json
+# env: OBSIDIAN_VERSION=1.7.4  another version listed in obsidian-versions.json
 #      OBSIDIAN_BIN=<path>   use this binary instead of a fetched one
 #      E2E_MAIN_JS=<path>    install this bundle instead of main.js (to compare two builds)
 #      LARGE_VAULT_NOTES=100 size of the vault in large-vault.electron.spec.ts, default 1000

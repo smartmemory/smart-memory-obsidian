@@ -7,4 +7,6 @@ export default defineConfig([
 	globalIgnores(['node_modules', 'main.js', '.build', 'vendor', 'scripts', 'tests', '*.config.*']),
 	...obsidianmd.configs.recommended,
 	{ languageOptions: { parserOptions: { projectService: true } } },
+	// The directory's scanner also runs the plain rule, which counts a Setting as a promise.
+	{ files: ['src/**/*.{ts,tsx}'], rules: { '@typescript-eslint/no-misused-promises': 'error' } },
 ]);

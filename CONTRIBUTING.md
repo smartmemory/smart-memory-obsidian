@@ -20,7 +20,7 @@ pnpm run test:watch
 pnpm run build     # esbuild → main.js and styles.css (commit styles.css when it changes)
 pnpm exec eslint . # the rules of the Obsidian community directory, 0 findings expected
 pnpm run test:e2e-electron                            # the real app, current version, in a container (Docker), no window opens
-OBSIDIAN_VERSION=1.5.3 pnpm run test:e2e-electron     # the real app, oldest version we support
+OBSIDIAN_VERSION=1.7.4 pnpm run test:e2e-electron     # the real app, oldest version we support
 ```
 
 Before a release both versions of the real app must pass. `tests/e2e-electron/README.md` says how to move to a new Obsidian version.

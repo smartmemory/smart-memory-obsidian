@@ -3,12 +3,12 @@
 # its own virtual display. No window opens on this machine.
 #
 #   tests/e2e-electron/run-linux.sh                    every spec, current Obsidian
-#   OBSIDIAN_VERSION=1.5.3 tests/e2e-electron/run-linux.sh panels
+#   OBSIDIAN_VERSION=1.7.4 tests/e2e-electron/run-linux.sh panels
 #
 # Arguments go to Playwright. It tests the last commit (HEAD) of this checkout with
 # the packages it brings itself, uncommitted changes are left out.
 #
-# Env:  OBSIDIAN_VERSION   one or more versions, "1.16.2 1.5.3" (default: current)
+# Env:  OBSIDIAN_VERSION   one or more versions, "1.16.2 1.7.4" (default: current)
 #       E2E_OUT            folder for pictures and traces of failed tests
 #                          (default .obsidian-test-runs/linux, emptied first)
 #       LARGE_VAULT_NOTES, E2E_VERBOSE                 passed on to the tests
