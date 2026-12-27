@@ -2,6 +2,7 @@ import { App, Modal, TFile, Notice } from 'obsidian';
 import type { LinkProposal } from '../bridge/wikilinks';
 import { applyLinkInsertions, bodyStart, linkInPlace } from '../bridge/wikilinks';
 import { edgeWorkspace, recordLinks } from '../bridge/link-edges';
+import type { Connection } from '../connection';
 import type SmartMemoryPlugin from '../main';
 import { isPathExcluded } from '../util/exclusions';
 import { noteLink } from '../util/note-link';
@@ -13,6 +14,8 @@ export class AutolinkModal extends Modal {
 	private accepted: Set<LinkProposal>;
 	/** The links on the screen. Only these are written. */
 	private shown = new Map<LinkProposal, string>();
+	private connection: Connection;
+	private stopWaiting: () => void = () => {};
 
 	constructor(app: App, file: TFile, originalText: string, proposals: LinkProposal[], private plugin: SmartMemoryPlugin) {
 		super(app);
@@ -21,9 +24,12 @@ export class AutolinkModal extends Modal {
 		this.proposals = proposals;
 		// Default: all selected
 		this.accepted = new Set(proposals);
+		this.connection = plugin.connection;
 	}
 
 	onOpen(): void {
+		this.stopWaiting();
+		this.stopWaiting = this.connection.onEnd(() => this.close());
 		const { contentEl } = this;
 		contentEl.empty();
 		contentEl.addClass('smartmemory-autolink-modal');
@@ -61,6 +67,7 @@ export class AutolinkModal extends Modal {
 	}
 
 	onClose(): void {
+		this.stopWaiting();
 		this.contentEl.empty();
 	}
 
@@ -123,8 +130,12 @@ export class AutolinkModal extends Modal {
 			const workspace = await edgeWorkspace(this.plugin);
 			// Vault.process reads and writes in one step, so nothing can edit the
 			// note between the check below and our write.
-			let outcome: 'written' | 'changed' | 'excluded' | 'outdated' = 'written';
+			let outcome: 'written' | 'changed' | 'excluded' | 'outdated' | 'ended' = 'written';
 			await this.app.vault.process(this.file, (current) => {
+				if (!this.connection.live) {
+					outcome = 'ended';
+					return current;
+				}
 				// Offsets in `accepted` are relative to `originalText`; if the file
 				// was edited since the modal opened (auto-ingest re-enriching
 				// frontmatter, user typing, sync, etc.), applying our patch would
@@ -149,6 +160,10 @@ export class AutolinkModal extends Modal {
 				missing = recorded.missing;
 				return recorded.text;
 			});
+			if ((outcome as string) === 'ended') {
+				new Notice('SmartMemory: the connection changed. Nothing was written.');
+				return;
+			}
 			if ((outcome as string) === 'changed') {
 				new Notice('SmartMemory: note changed since auto-link preview. Aborted to prevent data loss.');
 				return;

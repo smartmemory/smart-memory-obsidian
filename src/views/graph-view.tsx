@@ -26,6 +26,8 @@ export class GraphView extends ItemView {
 	/** GraphExplorer loads the whole graph for every new adapter, so one is kept per client. */
 	private adapter: GraphAdapter | null = null;
 	private adapterClient: SmartMemoryPlugin['client'] = null;
+	/** Goes up with every client, so that nothing of the old workspace stays drawn. */
+	private clientCount = 0;
 	/** GraphExplorer reloads in the background when this changes. */
 	private refreshSignal = 0;
 	/** The plugin's graphRevision at the last load. */
@@ -142,10 +144,12 @@ export class GraphView extends ItemView {
 		if (!this.adapter || this.adapterClient !== client) {
 			this.adapter = createSDKAdapter(client);
 			this.adapterClient = client;
+			this.clientCount += 1;
 		}
 
 		this.reactRoot.render(
 			createElement(GraphExplorer, {
+				key: this.clientCount,
 				adapter: this.adapter,
 				refreshSignal: this.refreshSignal,
 				theme: this.resolveTheme(),

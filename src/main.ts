@@ -4,11 +4,13 @@ import { Plugin, Notice, TFile } from 'obsidian';
 declare const __SMARTMEMORY_VERSION__: string;
 import { SmartMemoryClient, type MemoryItem } from '@smartmemory/sdk-js/core';
 import { createObsidianFetch } from './transport';
+import { Connection, connectionIdentity } from './connection';
 import { resolveClientConfig } from './services/client-config';
 import type { HealthCapabilities } from './services/health';
 import { SmartMemorySettingTab } from './settings';
 import { StatusBarController } from './status-bar';
 import { MappingStore } from './bridge/mapping-store';
+import { adoptMappings, loadMappings, mappingScope, nameMappings, savedMappings, switchMappings } from './bridge/mapping-scopes';
 import { migrateLegacyFrontmatter, readSmartMemoryId, type Frontmatter } from './bridge/frontmatter';
 import { IngestService } from './services/ingest';
 import { SearchService } from './services/search';
@@ -43,7 +45,12 @@ export default class SmartMemoryPlugin extends Plugin {
 	settings: SmartMemorySettings = DEFAULT_SETTINGS;
 	client: SmartMemoryClient | null = null;
 	statusBar: StatusBarController | null = null;
+	/** The connection everything on the screen and every request belongs to. */
+	connection = new Connection();
 	mappingStore: MappingStore = new MappingStore({ ...EMPTY_MAPPINGS });
+	mappingsScope = mappingScope(DEFAULT_SETTINGS);
+	/** The notes of other workspaces, by workspace. Never read, only kept. */
+	otherMappings = new Map<string, MappingStore>();
 	ingestService: IngestService | null = null;
 	searchService: SearchService | null = null;
 	contradictionService: ContradictionService | null = null;
@@ -63,8 +70,6 @@ export default class SmartMemoryPlugin extends Plugin {
 	 * carry a capabilities block). Drives explicit panel degradation —
 	 * see capabilityAvailable(). */
 	capabilities: HealthCapabilities | null = null;
-	/** Increments each time the client is reinitialized; used to discard stale async results. */
-	private clientGeneration = 0;
 	/** Goes up when a note was saved or enriched; an open graph pane reloads when it moved. */
 	graphRevision = 0;
 	/** Tail of pending saveData() calls; new writes chain off it so we never
@@ -85,6 +90,7 @@ export default class SmartMemoryPlugin extends Plugin {
 
 		this.addSettingTab(new SmartMemorySettingTab(this.app, this));
 
+		this.connection.identity = connectionIdentity(this.settings, this.resolveApiKey());
 		this.initClient();
 		registerIngestCommands(this);
 		registerSearchCommands(this);
@@ -148,7 +154,7 @@ export default class SmartMemoryPlugin extends Plugin {
 			id: 'purge-obsidian-origin',
 			name: 'Danger: purge all Obsidian-origin memories from this workspace',
 			callback: async () => {
-				await this.purgeObsidianOriginMemories();
+				await this.whileConnected('the purge', () => this.purgeObsidianOriginMemories());
 			},
 		});
 
@@ -156,7 +162,7 @@ export default class SmartMemoryPlugin extends Plugin {
 			id: 'purge-empty-memories',
 			name: 'Purge empty-content memories (legacy YAML-only ingests)',
 			callback: async () => {
-				await this.purgeEmptyContentMemories();
+				await this.whileConnected('the purge', () => this.purgeEmptyContentMemories());
 			},
 		});
 
@@ -164,7 +170,7 @@ export default class SmartMemoryPlugin extends Plugin {
 			id: 'diagnose-loop',
 			name: 'Diagnose ingest loop (counts memories, prints to console)',
 			callback: async () => {
-				await this.diagnoseLoop();
+				await this.whileConnected('the diagnosis', () => this.diagnoseLoop());
 			},
 		});
 
@@ -228,6 +234,7 @@ export default class SmartMemoryPlugin extends Plugin {
 	}
 
 	onunload(): void {
+		this.connection.end();
 		this.client = null;
 		// Tear down the status bar's document-level menu listener before
 		// dropping the reference, or it leaks past unload.
@@ -243,7 +250,6 @@ export default class SmartMemoryPlugin extends Plugin {
 	}
 
 	private initClient(): void {
-		this.clientGeneration += 1;
 		resetLiteNamespace(); // the endpoint may have changed; the next /health probe sets it again
 		// Cloud requires an API key; lite connects keyless (the daemon reports
 		// auth:false). See resolveClientConfig — DIST-OBSIDIAN-LITE-PARITY-1.
@@ -266,7 +272,7 @@ export default class SmartMemoryPlugin extends Plugin {
 			// Authorization header (AuthCore only sets it when a token exists).
 			...(decision.auth === 'apiKey' ? { mode: 'apiKey', apiKey: decision.apiKey } : {}),
 			apiBaseUrl: this.settings.apiUrl,
-			fetchFn: createObsidianFetch(),
+			fetchFn: this.connection.guard(createObsidianFetch()),
 		});
 
 		if (this.settings.workspaceId) {
@@ -276,7 +282,7 @@ export default class SmartMemoryPlugin extends Plugin {
 			// and the user has a default workspace. Cache the result back into
 			// settings so we don't re-fetch on every reconnect. Skipped in lite
 			// mode: the daemon is single-tenant and exposes no /auth/me.
-			void this.discoverWorkspace(this.clientGeneration);
+			void this.discoverWorkspace();
 		}
 
 		this.searchService = new SearchService(this.client);
@@ -285,17 +291,20 @@ export default class SmartMemoryPlugin extends Plugin {
 		this.maybeStartIngestService();
 	}
 
-	private async discoverWorkspace(generation: number): Promise<void> {
-		const client = this.client;
+	private async discoverWorkspace(): Promise<void> {
+		const { client, connection } = this;
 		if (!client) return;
 		try {
 			const me = await client.authAPI.getCurrentUser();
 			// Stale: settings or client changed while we were waiting
-			if (generation !== this.clientGeneration) return;
+			if (!connection.live) return;
 			const teamId = me?.default_team_id || me?.user?.default_team_id;
 			if (teamId && !this.settings.workspaceId) {
 				this.client?.setTeamId(teamId);
 				this.settings.workspaceId = teamId;
+				// The same connection, only its workspace has a name now.
+				connection.identity = connectionIdentity(this.settings, this.resolveApiKey());
+				nameMappings(this, mappingScope(this.settings));
 				void this.saveSettings();
 				void this.migrateLegacyVaultFrontmatter().then(() => this.backfillMappingsFromVault());
 			}
@@ -306,13 +315,16 @@ export default class SmartMemoryPlugin extends Plugin {
 
 	private maybeStartIngestService(): void {
 		if (!this.client) return;
-		this.ingestService = new IngestService({
+		const { connection } = this;
+		const service = new IngestService({
 			client: this.client,
 			app: this.app,
 			mappingStore: this.mappingStore,
 			settings: this.settings,
 			onMappingsChanged: () => this.saveMappings(),
+			isLive: () => connection.live,
 			onEvent: (event) => {
+				if (!connection.live) return;
 				if (event.type === 'batch-progress') {
 					if (event.processed < event.total) this.statusBar?.setStatus('syncing');
 					else void this.refreshCount();
@@ -335,6 +347,11 @@ export default class SmartMemoryPlugin extends Plugin {
 				}
 			},
 		});
+		this.ingestService = service;
+		connection.onEnd(() => {
+			if (service.inProgress === 0) return;
+			new Notice('SmartMemory: the connection changed while notes were being saved. Ingest them again where you want them.', 10000);
+		});
 	}
 
 	/**
@@ -354,10 +371,15 @@ export default class SmartMemoryPlugin extends Plugin {
 	}
 
 	private surfaceEnrichmentTimeout(path: string): void {
+		const { connection } = this;
 		const fragment = createFragment();
 		fragment.createSpan({ text: `SmartMemory: enrichment is still running for "${path}". ` });
 		const retry = fragment.createEl('a', { cls: 'smartmemory-enrich-retry', text: 'Retry' });
 		retry.addEventListener('click', () => {
+			if (!connection.live) {
+				new Notice('SmartMemory: the connection changed. Ingest the note again to enrich it.');
+				return;
+			}
 			const file = this.app.vault.getAbstractFileByPath(path);
 			if (file instanceof TFile && this.ingestService) {
 				void this.ingestService.enrichFile(file).catch((err) => {
@@ -381,8 +403,7 @@ export default class SmartMemoryPlugin extends Plugin {
 	}
 
 	async testConnection(): Promise<boolean> {
-		const generation = this.clientGeneration;
-		const client = this.client;
+		const { client, connection } = this;
 		if (!client) {
 			this.statusBar?.setStatus('disconnected');
 			return false;
@@ -391,7 +412,7 @@ export default class SmartMemoryPlugin extends Plugin {
 			this.statusBar?.setStatus('syncing');
 			const result = await client.memories.list({ limit: 1 });
 			// Discard if a settings change reinitialized the client during the await
-			if (generation !== this.clientGeneration) return false;
+			if (!connection.live) return false;
 			this.statusBar?.setStatus('connected');
 			this.statusBar?.setCount(result.total || 0);
 			this.statusBar?.setLastSync(new Date());
@@ -401,7 +422,7 @@ export default class SmartMemoryPlugin extends Plugin {
 			void this.refreshLiteMode();
 			return true;
 		} catch {
-			if (generation !== this.clientGeneration) return false;
+			if (!connection.live) return false;
 			this.statusBar?.setStatus('disconnected');
 			return false;
 		}
@@ -409,14 +430,14 @@ export default class SmartMemoryPlugin extends Plugin {
 
 	/** After a save or a folder sync: show the new number of memories, and leave "syncing". */
 	private async refreshCount(): Promise<void> {
-		const generation = this.clientGeneration;
+		const { connection } = this;
 		try {
 			const result = await this.client?.memories.list({ limit: 1 });
-			if (!result || generation !== this.clientGeneration) return;
+			if (!result || !connection.live) return;
 			this.statusBar?.setStatus('connected');
 			this.statusBar?.setCount(result.total || 0);
 		} catch (err) {
-			if (generation !== this.clientGeneration) return;
+			if (!connection.live) return;
 			console.warn('[smartmemory] could not read the number of memories after a sync', err);
 			this.statusBar?.setStatus('disconnected');
 		}
@@ -424,12 +445,12 @@ export default class SmartMemoryPlugin extends Plugin {
 
 	/** DIST-OBSIDIAN-LITE-1: probe /health and update isLite. */
 	private async refreshLiteMode(): Promise<void> {
-		const generation = this.clientGeneration;
+		const { connection } = this;
 		try {
 			const { probeHealth } = await import('./services/health');
 			const result = await probeHealth(this.settings.apiUrl);
 			// Discard if settings changed during the await
-			if (generation !== this.clientGeneration) return;
+			if (!connection.live) return;
 			// Only update isLite when the probe actually landed. A transient
 			// network failure on a known-lite daemon must not flip UI back to
 			// cloud (would briefly surface API-key field, billing modal, etc.).
@@ -476,12 +497,14 @@ export default class SmartMemoryPlugin extends Plugin {
 	 *  a connection/mode change so switching cloud↔lite is seamless rather than
 	 *  showing stale state until the next active-leaf-change.
 	 *  DIST-OBSIDIAN-LITE-PARITY-1. */
-	refreshOpenViews(): void {
+	refreshOpenViews(more: string[] = []): void {
 		const types = [
+			...more,
 			LINEAGE_PANEL_TYPE,
 			SUPERSESSIONS_PANEL_TYPE,
 			DECISIONS_PANEL_TYPE,
 			GRAPH_VIEW_TYPE,
+			ENTITY_VIEW_TYPE,
 		];
 		for (const type of types) {
 			for (const leaf of this.app.workspace.getLeavesOfType(type)) {
@@ -495,7 +518,7 @@ export default class SmartMemoryPlugin extends Plugin {
 		const data = (await this.loadData()) as PluginData | null;
 		const savedSettings = (data?.settings || {}) as SmartMemorySettings & Record<string, unknown>;
 		this.settings = { ...defaultSettings(this.app.vault.configDir), ...savedSettings };
-		this.mappingStore = new MappingStore(data?.mappings || EMPTY_MAPPINGS);
+		loadMappings(this, data, mappingScope(this.settings));
 
 		// This migration must finish before VaultEvents are registered. Otherwise
 		// the merged OKF defaults can write resource/type during startup even when
@@ -540,18 +563,53 @@ export default class SmartMemoryPlugin extends Plugin {
 		if (!data?.settings) return;
 		const next: SmartMemorySettings = { ...this.settings, ...data.settings };
 		if (JSON.stringify(next) === JSON.stringify(this.settings)) return;
+		adoptMappings(this, data);
 		this.settings = next;
 		this.applySettings();
 	}
 
 	async saveSettings(): Promise<void> {
-		await this.serializedSave();
+		// First, not after the file is written: until then the old connection
+		// would work with the new settings.
 		this.applySettings();
+		await this.serializedSave();
+	}
+
+	/** Runs a long command. Its requests end with the connection, so the user hears that it did not finish. */
+	private async whileConnected(what: string, run: () => Promise<void>): Promise<void> {
+		const finished = this.connection.onEnd(() => {
+			new Notice(`SmartMemory: the connection changed, ${what} did not finish.`, 10000);
+		});
+		try {
+			await run();
+		} finally {
+			finished();
+		}
+	}
+
+	/** Another server, key or workspace: nothing of the old one stays, and nothing of it goes on. */
+	private switchConnection(identity: string): void {
+		this.connection.end();
+		this.connection = new Connection(identity);
+		this.panelCache = new PerIdCache(); // a new one, so an answer on its way cannot fill it
+		this.capabilities = null;
+		this.isLite = this.settings.mode === 'lite';
+		this.statusBar?.reset();
+		switchMappings(this, mappingScope(this.settings));
+		this.initClient();
+		this.contradictionBanner?.connectionChanged();
+		this.inlineSuggestions?.connectionChanged();
+		this.vaultEvents?.connectionChanged();
+		this.refreshOpenViews([SEARCH_VIEW_TYPE]);
+		void this.backfillMappingsFromVault().catch((err) => {
+			console.warn('[smartmemory] could not read the memory ids of the notes after the switch', err);
+		});
 	}
 
 	private applySettings(): void {
-		// Reinitialize client when settings change (auth, URL, workspace)
-		this.initClient();
+		const identity = connectionIdentity(this.settings, this.resolveApiKey());
+		if (identity !== this.connection.identity) this.switchConnection(identity);
+		else if (!this.settings.workspaceId && this.settings.mode !== 'lite') void this.discoverWorkspace();
 		// Forward to runtime singletons
 		this.ingestService?.updateSettings?.(this.settings);
 		this.inlineSuggestions?.updateSettings();
@@ -601,7 +659,9 @@ export default class SmartMemoryPlugin extends Plugin {
 	}
 
 	private async migrateLegacyVaultFrontmatter(): Promise<void> {
+		const { connection } = this;
 		for (const file of this.app.vault.getMarkdownFiles()) {
+			if (!connection.live) return;
 			if (isPathExcluded(file.path, this.settings, 'startup-migration')) continue;
 			const fm: Frontmatter | undefined = this.app.metadataCache.getFileCache(file)?.frontmatter;
 			if (!fm || ![
@@ -612,7 +672,7 @@ export default class SmartMemoryPlugin extends Plugin {
 				'smartmemory_last_sync',
 			].some(key => Object.prototype.hasOwnProperty.call(fm, key))) continue;
 			await this.app.fileManager.processFrontMatter(file, (fm: Frontmatter) => {
-				migrateLegacyFrontmatter(fm, resourceWorkspace(this.settings));
+				if (connection.live) migrateLegacyFrontmatter(fm, resourceWorkspace(this.settings));
 			});
 		}
 	}
@@ -629,7 +689,7 @@ export default class SmartMemoryPlugin extends Plugin {
 	private async persistOnce(): Promise<void> {
 		const data: PluginData = {
 			settings: this.settings,
-			mappings: this.mappingStore.toJSON(),
+			...savedMappings(this),
 		};
 		await this.saveData(data);
 	}
@@ -698,10 +758,12 @@ export default class SmartMemoryPlugin extends Plugin {
 			}
 		}
 
+		const { connection } = this;
 		// Clear mapping store and frontmatter on every local note that had a smartmemory_id.
 		const files = this.app.vault.getMarkdownFiles();
 		const { clearSmartMemoryFrontmatter } = await import('./bridge/frontmatter');
 		for (const f of files) {
+			if (!connection.live) return;
 			const id = this.mappingStore.getMemoryId(f.path);
 			if (id) this.mappingStore.handleDelete(f.path);
 			if (isPathExcluded(f.path, this.settings, 'purge-frontmatter-clear')) continue;

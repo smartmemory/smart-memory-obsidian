@@ -6,6 +6,7 @@ import { parse as load, stringify as dump } from 'yaml';
 import { MarkdownView, TFile, TFolder } from 'obsidian';
 import { SmartMemoryClient } from '@smartmemory/sdk-js/core';
 import SmartMemoryPlugin from '../../src/main';
+import { Connection } from '../../src/connection';
 import { MappingStore } from '../../src/bridge/mapping-store';
 import { IngestService } from '../../src/services/ingest';
 import { SearchService } from '../../src/services/search';
@@ -127,7 +128,7 @@ export async function exclusionVault(excluded: boolean, path = 'Private/note.md'
 		excludeFolders: excluded ? [' ./PRIVATE// '] : [], autoIngestOnSave: true, autoIngestOnCreate: true,
 		ingestDebounceMs: 500, inlineSuggestionsEnabled: true, contradictionBannerEnabled: true };
 	const plugin: any = Object.assign(Object.create(SmartMemoryPlugin.prototype), {
-		app, settings, client, mappingStore: new MappingStore({ fileToMemory: {}, memoryToFile: {}, entityToFile: {}, contentHashes: {} }),
+		app, settings, client, connection: new Connection(), otherMappings: new Map(), mappingsScope: 'test', mappingStore: new MappingStore({ fileToMemory: {}, memoryToFile: {}, entityToFile: {}, contentHashes: {} }),
 		panelCache: new PerIdCache(), saveMappings: async () => {}, capabilityAvailable: () => true,
 		registerEvent: () => {}, register: (fn: any) => cleanups.push(fn),
 		addCommand: (cmd: any) => commands.set(cmd.id, cmd),

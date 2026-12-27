@@ -6,6 +6,7 @@ import { isPathExcluded } from '../util/exclusions';
 export class LineageModal extends Modal {
 	private plugin: SmartMemoryPlugin;
 	private itemId: string;
+	private stopWaiting: () => void = () => {};
 
 	constructor(app: App, plugin: SmartMemoryPlugin, itemId: string) {
 		super(app);
@@ -16,6 +17,7 @@ export class LineageModal extends Modal {
 	async onOpen(): Promise<void> {
 		const path = this.plugin.mappingStore.getFilePath(this.itemId);
 		if (path && isPathExcluded(path, this.plugin.settings, 'lineage-modal')) return;
+		this.stopWaiting = this.plugin.connection.onEnd(() => this.close());
 		const { contentEl } = this;
 		contentEl.empty();
 		contentEl.addClass('smartmemory-lineage-modal');
@@ -75,6 +77,7 @@ export class LineageModal extends Modal {
 	}
 
 	onClose(): void {
+		this.stopWaiting();
 		this.contentEl.empty();
 	}
 }

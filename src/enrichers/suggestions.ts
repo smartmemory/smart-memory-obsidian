@@ -71,6 +71,12 @@ export class InlineSuggestions {
 		}
 	}
 
+	/** The suggestions came from another workspace. */
+	connectionChanged(): void {
+		this.clearWidget();
+		this.engine?.cancel();
+	}
+
 	stop(): void {
 		this.clearWidget();
 		this.engine?.cancel();

@@ -7,6 +7,8 @@ const TEXT_DEBOUNCE_MS = 500;
 export class SmartMemorySettingTab extends PluginSettingTab {
 	plugin: SmartMemoryPlugin;
 	private saveTimer: number | null = null;
+	/** Typed changes that are made only when the pause is over. */
+	private typed: (() => void)[] = [];
 	/** Tracks an in-flight saveSettings() launched by the debounce timer
 	 *  so flushPendingSave() can wait for it to complete before testing. */
 	private inFlightSave: Promise<void> | null = null;
@@ -16,47 +18,41 @@ export class SmartMemorySettingTab extends PluginSettingTab {
 		this.plugin = plugin;
 	}
 
+	/** What was typed just before the tab closed is saved now. */
 	hide(): void {
-		// Flush any pending text debounce when leaving the settings tab.
-		// Track the save in inFlightSave (like debouncedSave/flushPendingSave)
-		// so a concurrent flush can await it, and catch failures so a rejected
-		// save doesn't surface as an unhandled rejection.
-		if (this.saveTimer !== null) {
-			window.clearTimeout(this.saveTimer);
-			this.saveTimer = null;
-			this.inFlightSave = this.plugin.saveSettings()
-				.catch((err) => {
-					new Notice(`SmartMemory: failed to save settings — ${err instanceof Error ? err.message : String(err)}`);
-				})
-				.finally(() => {
-					this.inFlightSave = null;
-				});
-		}
+		void this.flushPendingSave();
 	}
 
 	private debouncedSave(): void {
 		if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
 		this.saveTimer = window.setTimeout(() => {
 			this.saveTimer = null;
-			this.inFlightSave = this.plugin.saveSettings().finally(() => {
-				this.inFlightSave = null;
-			});
+			this.startSave();
 		}, TEXT_DEBOUNCE_MS);
 	}
 
+	/** Makes the typed changes and saves them. Until here the old settings were in use. */
+	private startSave(): void {
+		for (const change of this.typed.splice(0)) change();
+		const save = this.plugin.saveSettings()
+			.catch((err) => {
+				console.error('[smartmemory] settings were not saved', err);
+				new Notice('SmartMemory: failed to save settings');
+			})
+			.finally(() => {
+				if (this.inFlightSave === save) this.inFlightSave = null;
+			});
+		this.inFlightSave = save;
+	}
+
+	/** Saves now what waits for the pause, and waits for a save that is under way. */
 	private async flushPendingSave(): Promise<void> {
-		// Case 1: a debounce timer is queued — fire it now and await
 		if (this.saveTimer !== null) {
 			window.clearTimeout(this.saveTimer);
 			this.saveTimer = null;
-			this.inFlightSave = this.plugin.saveSettings().finally(() => {
-				this.inFlightSave = null;
-			});
+			this.startSave();
 		}
-		// Case 2: a debounce-triggered save is already in-flight — await it
-		if (this.inFlightSave) {
-			await this.inFlightSave;
-		}
+		if (this.inFlightSave) await this.inFlightSave;
 	}
 
 	getSettingDefinitions(): SettingDefinitionItem[] {
@@ -80,7 +76,11 @@ export class SmartMemorySettingTab extends PluginSettingTab {
 	private host(): SettingsHost {
 		return {
 			plugin: this.plugin,
-			saveSoon: () => this.debouncedSave(),
+			saveSoon: (change) => {
+				if (change) this.typed.push(change);
+				this.debouncedSave();
+			},
+			saveNow: () => { void this.flushPendingSave(); },
 			redraw: () => {
 				if (requireApiVersion('1.13.0')) this.update();
 				else this.drawRows();

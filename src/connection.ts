@@ -1,0 +1,69 @@
+import type { SmartMemorySettings } from './types';
+
+/** What makes a connection another one. Kept in memory only, because it holds the API key. */
+export function connectionIdentity(settings: SmartMemorySettings, apiKey: string): string {
+	return JSON.stringify([settings.mode, settings.apiUrl, apiKey, settings.workspaceId]);
+}
+
+/**
+ * One server, one API key and one workspace. When any of them changes, this
+ * connection ends and everything that came from it ends too: what waits for an
+ * answer, what is open on the screen and what still wants to write.
+ */
+export class Connection {
+	private ended = false;
+	private listeners = new Set<() => void>();
+
+	constructor(public identity = '') {}
+
+	get live(): boolean {
+		return !this.ended;
+	}
+
+	/** Runs `fn` once when the connection ends. Returns how to take that back. */
+	onEnd(fn: () => void): () => void {
+		this.listeners.add(fn);
+		return () => { this.listeners.delete(fn); };
+	}
+
+	end(): void {
+		if (this.ended) return;
+		this.ended = true;
+		const listeners = [...this.listeners];
+		this.listeners.clear();
+		for (const fn of listeners) {
+			try {
+				fn();
+			} catch (err) {
+				console.error('[smartmemory] could not close something of the old connection', err);
+			}
+		}
+	}
+
+	/**
+	 * `fetchFn` for this connection only. After the end no request starts, and
+	 * an answer that was still on its way is never handed on, so whoever waits
+	 * for it does not go on with it. The answer to a save is the one exception:
+	 * the note is on the server by then, and its id must be kept for that workspace.
+	 */
+	guard(fetchFn: typeof fetch): typeof fetch {
+		return async (input, init) => {
+			const url = input instanceof Request ? input.url : input.toString();
+			const save = init?.method === 'POST' && url.split('?')[0].endsWith('/memory/ingest');
+			if (this.ended) return unanswered(url);
+			try {
+				const answer = await fetchFn(input, init);
+				if (this.live || save) return answer;
+			} catch (err) {
+				if (this.live || save) throw err;
+			}
+			return unanswered(url);
+		};
+	}
+}
+
+/** Obsidian cannot cancel a request, so the wait for it is dropped instead. */
+function unanswered(url: string): Promise<never> {
+	console.warn('[smartmemory] the connection changed, a request of the old one was dropped', url.split('?')[0]);
+	return new Promise<never>(() => {});
+}

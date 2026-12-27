@@ -49,6 +49,13 @@ export class ContradictionBanner {
 		});
 	}
 
+	/** What the banners say came from another workspace. */
+	connectionChanged(): void {
+		this.checkSeq++;
+		this.clearAllBanners();
+		void this.checkActive();
+	}
+
 	private async checkActive(): Promise<void> {
 		if (!this.plugin.settings.contradictionBannerEnabled) {
 			this.clearAllBanners();
@@ -76,7 +83,10 @@ export class ContradictionBanner {
 		}
 
 		const service = this.plugin.contradictionService;
-		if (!service) return;
+		if (!service) {
+			this.clearBannerOnLeaf(view.leaf);
+			return;
+		}
 
 		const seq = ++this.checkSeq;
 		const finding = await service.checkSupersession(itemId);

@@ -10,7 +10,8 @@ export interface StatusBarActions {
 export class StatusBarController {
 	private el: HTMLElement;
 	private status: ConnectionStatus = 'disconnected';
-	private memoryCount: number = 0;
+	/** Null until the connected server has said it. */
+	private memoryCount: number | null = null;
 	private memoryLimit: number | null = null;
 	private lastSync: Date | null = null;
 	private actions: StatusBarActions = {};
@@ -72,6 +73,16 @@ export class StatusBarController {
 		this.render();
 	}
 
+	/** Another connection: nothing shown came from it. */
+	reset(): void {
+		this.status = 'disconnected';
+		this.memoryCount = null;
+		this.memoryLimit = null;
+		this.lastSync = null;
+		this.closeMenu();
+		this.render();
+	}
+
 	setLastSync(date: Date): void {
 		this.lastSync = date;
 		this.render();
@@ -108,7 +119,7 @@ export class StatusBarController {
 		addItem('Ingest current note', this.actions.onIngest);
 		addItem('Search', this.actions.onSearch);
 		addItem('Settings', this.actions.onSettings);
-		if (this.memoryLimit !== null && this.memoryCount >= this.memoryLimit * 0.8) {
+		if (this.memoryLimit !== null && this.memoryCount !== null && this.memoryCount >= this.memoryLimit * 0.8) {
 			addItem('Upgrade to remove free tier limit', this.actions.onUpgrade);
 		}
 
@@ -143,6 +154,11 @@ export class StatusBarController {
 
 		if (this.status === 'disconnected') {
 			text.setText(' SmartMemory: disconnected');
+			return;
+		}
+
+		if (this.memoryCount === null) {
+			text.setText(' SmartMemory: connecting');
 			return;
 		}
 

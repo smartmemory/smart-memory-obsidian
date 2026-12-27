@@ -141,6 +141,21 @@ export class MappingStore {
 		}
 	}
 
+	isEmpty(): boolean {
+		return Object.keys(this.fileToMemory).length === 0;
+	}
+
+	/** Takes over the notes of `other` that have no memory here. */
+	addMissing(other: MappingStore): void {
+		for (const [path, itemId] of Object.entries(other.fileToMemory)) {
+			if (this.fileToMemory[path] || this.memoryToFile[itemId]) continue;
+			this.set(path, itemId);
+			if (other.contentHashes[path] !== undefined) this.contentHashes[path] = other.contentHashes[path];
+			this.setRevision(path, other.revisions[path]);
+		}
+		this.entityToFile = { ...other.entityToFile, ...this.entityToFile };
+	}
+
 	toJSON(): VaultMappings {
 		return {
 			fileToMemory: { ...this.fileToMemory },

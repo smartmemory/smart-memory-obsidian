@@ -4,6 +4,13 @@ import { handleQuotaError } from '../util/quota-errors';
 import { isPathExcluded } from '../util/exclusions';
 import { isOutsideVault } from '../util/external-file';
 
+const WHY_SKIPPED = {
+	empty: 'note is empty',
+	excluded: 'note is in an excluded folder',
+	unmatched: 'the server does not have the memory of this note any more',
+	stopped: 'the connection changed before the note was finished',
+};
+
 export function registerIngestCommands(plugin: SmartMemoryPlugin): void {
 	plugin.addCommand({
 		id: 'ingest-current-note',
@@ -23,9 +30,7 @@ export function registerIngestCommands(plugin: SmartMemoryPlugin): void {
 				if (isPathExcluded(file.path, plugin.settings, 'manual-ingest', true)) return;
 				const result = await plugin.ingestService.ingestFile(file, { userInitiated: true });
 				if (result.skipped) {
-					new Notice(result.skipped === 'empty'
-						? 'SmartMemory: note is empty'
-						: 'SmartMemory: note is in an excluded folder');
+					new Notice(`SmartMemory: ${WHY_SKIPPED[result.skipped]}`);
 					return;
 				}
 				new Notice('SmartMemory: ingested');

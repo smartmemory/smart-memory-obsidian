@@ -11,8 +11,10 @@ const CLOUD_URL = DEFAULT_SETTINGS.apiUrl;
 
 export interface SettingsHost {
 	plugin: SmartMemoryPlugin;
-	/** Saves after a pause in typing. */
-	saveSoon(): void;
+	/** Saves after a pause in typing. `change` is made just before that. */
+	saveSoon(change?: () => void): void;
+	/** Makes and saves now what still waits for the pause. */
+	saveNow(): void;
 	/** Draws the tab again, after a choice that changes which rows there are. */
 	redraw(): void;
 	testConnection(): Promise<void>;
@@ -71,13 +73,18 @@ function textRow(
 	texts: { name: string; desc: string; placeholder?: string },
 	value: string,
 	store: (value: string) => void,
+	/** For what names the connection: a half-typed workspace must not be used while the old one still runs. */
+	storeAtSave = false,
 ): SettingsRow {
 	return row(texts.name, texts.desc, setting => setting.addText(text => text
 		.setPlaceholder(texts.placeholder ?? '')
 		.setValue(value)
 		.onChange((next) => {
-			store(next);
-			host.saveSoon();
+			if (storeAtSave) host.saveSoon(() => store(next));
+			else {
+				store(next);
+				host.saveSoon();
+			}
 		})));
 }
 
@@ -95,6 +102,7 @@ function connectionRows(host: SettingsHost): SettingsRow[] {
 		{ name: 'API URL', desc: lite ? LITE_API_URL_DESC : 'SmartMemory service endpoint', placeholder: defaultUrl },
 		settings.apiUrl,
 		(value) => { plugin.settings.apiUrl = value || defaultUrl; },
+		true,
 	);
 	const test = row('Test connection', '', setting => setting
 		.addButton(button => button.setButtonText('Test').onClick(() => host.testConnection())));
@@ -113,6 +121,7 @@ function modeRow(host: SettingsHost): SettingsRow {
 		.addOption('lite', 'Local (lite)')
 		.setValue(plugin.settings.mode)
 		.onChange((value) => {
+			host.saveNow(); // an address typed a moment ago belongs to the mode it was typed in
 			const { settings } = plugin;
 			const mode = value === 'lite' ? 'lite' : 'cloud';
 			if (settings.mode !== mode) {
@@ -135,8 +144,7 @@ function keyRow(host: SettingsHost): SettingsRow {
 			text.setPlaceholder('sm_...')
 				.setValue(plugin.settings.apiKey)
 				.onChange((value) => {
-					plugin.settings.apiKey = value;
-					host.saveSoon();
+					host.saveSoon(() => { plugin.settings.apiKey = value; });
 				});
 			text.inputEl.type = 'password';
 			text.inputEl.autocomplete = 'off';
@@ -158,7 +166,7 @@ function workspaceRow(host: SettingsHost): SettingsRow {
 		name: 'Workspace ID override',
 		desc: 'Leave blank to use the workspace your API key is bound to. Set only when you belong to multiple workspaces and want to target a non-default one.',
 		placeholder: 'Auto-discovered',
-	}, plugin.settings.workspaceId, (value) => { plugin.settings.workspaceId = value.trim(); });
+	}, plugin.settings.workspaceId, (value) => { plugin.settings.workspaceId = value.trim(); }, true);
 }
 
 function ingestRows(host: SettingsHost): SettingsRow[] {

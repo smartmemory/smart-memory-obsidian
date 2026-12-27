@@ -75,6 +75,11 @@ export class SearchView extends ItemView {
 		this.resultsEl = root.createDiv({ cls: 'smartmemory-search-results' });
 	}
 
+	/** Another connection: asks it the same question instead of showing the old answer. */
+	refresh(): void {
+		this.onQueryChange();
+	}
+
 	async onClose(): Promise<void> {
 		if (this.debounceTimer !== null) window.clearTimeout(this.debounceTimer);
 		++this.requestSeq;

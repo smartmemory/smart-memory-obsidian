@@ -96,7 +96,11 @@ export const LITE_API_URL_DESC =
 
 export interface PluginData {
 	settings: SmartMemorySettings;
+	/** The notes of the workspace the settings name. */
 	mappings: VaultMappings;
+	/** Which workspace that is, and the lists of the others. Absent in data saved up to 2.0.11. */
+	mappingsScope?: string;
+	otherMappings?: Record<string, VaultMappings>;
 }
 
 export interface VaultMappings {

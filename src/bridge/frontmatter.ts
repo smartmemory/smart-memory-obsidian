@@ -41,6 +41,8 @@ export async function writeSmartMemoryFrontmatter(
 	file: TFile,
 	data: EnrichmentData,
 	settings: SmartMemorySettings,
+	/** False once the connection `data.id` came from has ended. Its id must not get the new workspace's name. */
+	isLive: () => boolean = () => true,
 ): Promise<{ ok: true } | { ok: false; error: Error }> {
 	if (isPathExcluded(file.path, settings, 'frontmatter-write')) return { ok: true };
 	try {
@@ -52,6 +54,7 @@ export async function writeSmartMemoryFrontmatter(
 				: 'SmartMemory resource workspace must be non-empty');
 		}
 		await app.fileManager.processFrontMatter(file, (fm: Frontmatter) => {
+			if (!isLive()) throw new Error('the connection changed, nothing was written');
 			if (fm.smartmemory !== undefined && fm.smartmemory !== null && !isMapping(fm.smartmemory)) {
 				console.warn('[smartmemory] Rejecting invalid OKF smartmemory extension: expected a mapping', fm.smartmemory);
 				throw new Error('OKF smartmemory extension must be a mapping');

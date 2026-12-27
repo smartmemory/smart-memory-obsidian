@@ -35,6 +35,8 @@ export interface IngestServiceConfig {
 	 *  mappings live only in memory and `memory→file` lookups silently fail
 	 *  on the next plugin reload. */
 	onMappingsChanged?: () => void | Promise<void>;
+	/** False once the connection of `client` has ended. Nothing is started or written then. */
+	isLive?: () => boolean;
 }
 
 export interface BatchResult {
@@ -58,7 +60,8 @@ export interface IngestFileOptions {
 
 export interface IngestFileResult {
 	itemId: string;
-	skipped?: 'excluded' | 'empty' | 'unmatched';
+	/** `stopped`: the connection changed before the note was finished. */
+	skipped?: 'excluded' | 'empty' | 'unmatched' | 'stopped';
 	/** The note's own item id matched a server item, so it was adopted without a save. */
 	adopted?: boolean;
 }
@@ -85,6 +88,12 @@ export class IngestService {
 	private concurrency: number;
 	private onEvent?: (event: IngestEvent) => void;
 	private onMappingsChanged?: () => void | Promise<void>;
+	private isLive: () => boolean;
+	/** Notes that are being saved now. */
+	private saving = 0;
+	public get inProgress(): number {
+		return this.saving;
+	}
 	/** When true, file modify events are suppressed (set during folder batch
 	 *  to prevent feedback loops with auto-ingest-on-save). */
 	public batchInProgress = false;
@@ -117,6 +126,7 @@ export class IngestService {
 		this.concurrency = cfg.concurrency ?? 3;
 		this.onEvent = cfg.onEvent;
 		this.onMappingsChanged = cfg.onMappingsChanged;
+		this.isLive = cfg.isLive ?? (() => true);
 	}
 
 	private notifyMappingsChanged(): void {
@@ -159,10 +169,13 @@ export class IngestService {
 	async ingestFile(file: TFile, options: IngestFileOptions = {}): Promise<IngestFileResult> {
 		const excluded = () => isPathExcluded(file.path, this.settings, 'ingest-file');
 		if (excluded()) return { itemId: '', skipped: 'excluded' };
+		if (!this.isLive()) return { itemId: '', skipped: 'stopped' };
 		this.emit({ type: 'ingest-start', path: file.path });
+		this.saving++;
 
 		try {
 			const raw = await this.app.vault.read(file);
+			if (!this.isLive()) return { itemId: '', skipped: 'stopped' };
 			if (excluded()) return { itemId: '', skipped: 'excluded' };
 			// Parse OKF rather than discarding frontmatter wholesale. The body is
 			// still the ingest text, while native fields, extension data, and
@@ -270,12 +283,14 @@ export class IngestService {
 			this.store.setContentHash(file.path, newHash);
 			if (saved) this.store.setRevision(file.path, saved.revision);
 			this.notifyMappingsChanged();
+			// The note is saved in the old workspace, and only its list knows it.
+			if (!this.isLive()) return { itemId, skipped: 'stopped' };
 
 			// Mark before writing so the modify event fired by our own write
 			// is suppressed at the vault-events layer.
 			this.markSelfWrite(file.path);
 			// Always write the ID + sync timestamp; entities/relations come from enrichFile()
-			const writeResult = await writeSmartMemoryFrontmatter(this.app, file, { id: itemId }, this.settings);
+			const writeResult = await writeSmartMemoryFrontmatter(this.app, file, { id: itemId }, this.settings, this.isLive);
 			if (!writeResult.ok) {
 				// Frontmatter write failed (malformed YAML in the note) — surface
 				// to caller. Mapping is still updated so re-running enrichment
@@ -301,9 +316,15 @@ export class IngestService {
 
 			return adopted ? { itemId, adopted } : { itemId };
 		} catch (err) {
+			if (!this.isLive()) {
+				console.warn('[smartmemory] a save failed after the connection changed', file.path, err);
+				return { itemId: '', skipped: 'stopped' };
+			}
 			const message = err instanceof Error ? err.message : String(err);
 			this.emit({ type: 'ingest-error', path: file.path, error: message, thrown: true });
 			throw err;
+		} finally {
+			this.saving--;
 		}
 	}
 
@@ -354,7 +375,7 @@ export class IngestService {
 			if (this.pollDelayMs > 0) {
 				await sleep(this.pollDelayMs);
 			}
-			if (excluded()) return;
+			if (excluded() || !this.isLive()) return;
 
 			let neighbors: MemoryNeighbor[] = [];
 			try {
@@ -414,7 +435,7 @@ export class IngestService {
 					memoryType,
 					entities,
 					relations,
-				}, this.settings);
+				}, this.settings, this.isLive);
 				if (!writeResult.ok) {
 					this.emit({
 						type: 'ingest-error',

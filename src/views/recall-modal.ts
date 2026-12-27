@@ -1,5 +1,6 @@
 import { App, Modal, Notice, TFile } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
+import type { Connection } from '../connection';
 import type { SearchResult } from '../services/search';
 import { RECALL_EXCLUDE_ORIGIN_PREFIXES } from '../services/search';
 import { insertAtSpot, type InsertSpot } from '../util/insert-link';
@@ -14,6 +15,8 @@ const RESULTS_SHOWN = 5;
 export class RecallModal extends Modal {
 	private plugin: SmartMemoryPlugin;
 	private query: string;
+	private connection: Connection;
+	private stopWaiting: () => void = () => {};
 
 	/** `spot` is the note and the place in it that the list was opened for. */
 	constructor(
@@ -23,10 +26,12 @@ export class RecallModal extends Modal {
 		super(app);
 		this.plugin = plugin;
 		this.query = query;
+		this.connection = plugin.connection;
 	}
 
 	async onOpen(): Promise<void> {
 		if (this.sourceFile && isPathExcluded(this.sourceFile.path, this.plugin.settings, 'recall-query', true)) return;
+		this.stopWaiting = this.connection.onEnd(() => this.close());
 		const { contentEl } = this;
 		contentEl.empty();
 		contentEl.addClass('smartmemory-recall-modal');
@@ -64,6 +69,7 @@ export class RecallModal extends Modal {
 	}
 
 	onClose(): void {
+		this.stopWaiting();
 		this.contentEl.empty();
 	}
 

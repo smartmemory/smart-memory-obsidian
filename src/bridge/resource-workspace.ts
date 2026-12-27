@@ -24,7 +24,7 @@ export function setLiteNamespace(namespace: unknown): void {
 /** Forget the cached Lite namespace (the endpoint changed). */
 export function resetLiteNamespace(): void {
 	liteNamespace = '';
-	pending = null;
+	pending = null; // an answer still on its way is for the old endpoint and is not kept
 }
 
 /** The resource workspace known now: `settings.workspaceId`, else the cached Lite namespace in Lite mode, else ''. */
@@ -39,8 +39,10 @@ export async function ensureResourceWorkspace(
 ): Promise<string> {
 	const known = resourceWorkspace(settings);
 	if (known || settings.mode !== 'lite') return known;
-	pending ??= probeHealth(settings.apiUrl)
+	if (pending) return pending;
+	const flight: Promise<string> = probeHealth(settings.apiUrl)
 		.then((result) => {
+			if (pending !== flight) return '';
 			setLiteNamespace(result.okfNamespace);
 			if (!liteNamespace) {
 				console.warn('[smartmemory] Lite /health reported no okf_namespace; OKF resources cannot be written for Lite notes', settings.apiUrl);
@@ -48,7 +50,8 @@ export async function ensureResourceWorkspace(
 			return liteNamespace;
 		})
 		.finally(() => {
-			pending = null;
+			if (pending === flight) pending = null;
 		});
-	return pending;
+	pending = flight;
+	return flight;
 }

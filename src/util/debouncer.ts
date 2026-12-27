@@ -29,6 +29,10 @@ export class KeyedDebouncer<K> {
 		}
 	}
 
+	get waiting(): number {
+		return this.timers.size;
+	}
+
 	cancelAll(): void {
 		for (const t of this.timers.values()) window.clearTimeout(t);
 		this.timers.clear();

@@ -1,6 +1,7 @@
 import { TAbstractFile, TFile, Notice } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
 import { KeyedDebouncer } from '../util/debouncer';
+import { everyMappingStore } from '../bridge/mapping-scopes';
 import { isPathExcluded } from '../util/exclusions';
 
 /**
@@ -33,13 +34,21 @@ export class VaultEvents {
 		this.createDebouncer.setDelay(delay);
 	}
 
+	/** An edit made in one workspace is not sent to another. */
+	connectionChanged(): void {
+		const waiting = this.modifyDebouncer.waiting + this.createDebouncer.waiting;
+		if (waiting > 0) console.warn(`[smartmemory] ${waiting} automatic save(s) dropped: the connection changed`);
+		this.modifyDebouncer.cancelAll();
+		this.createDebouncer.cancelAll();
+	}
+
 	register(): void {
 		const { app } = this.plugin;
 
 		this.plugin.registerEvent(
 			app.vault.on('rename', (file: TAbstractFile, oldPath: string) => {
 				if (!(file instanceof TFile)) return;
-				this.plugin.mappingStore.handleRename(oldPath, file.path);
+				for (const store of everyMappingStore(this.plugin)) store.handleRename(oldPath, file.path);
 				this.modifyDebouncer.cancel(oldPath);
 				void this.plugin.saveMappings();
 			})
@@ -48,7 +57,7 @@ export class VaultEvents {
 		this.plugin.registerEvent(
 			app.vault.on('delete', (file: TAbstractFile) => {
 				if (!(file instanceof TFile)) return;
-				this.plugin.mappingStore.handleDelete(file.path);
+				for (const store of everyMappingStore(this.plugin)) store.handleDelete(file.path);
 				this.modifyDebouncer.cancel(file.path);
 				this.createDebouncer.cancel(file.path);
 				void this.plugin.saveMappings();

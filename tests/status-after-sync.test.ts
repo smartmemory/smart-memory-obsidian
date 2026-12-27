@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import SmartMemoryPlugin from '../src/main';
+import { Connection } from '../src/connection';
 import { MappingStore } from '../src/bridge/mapping-store';
 import { DEFAULT_SETTINGS } from '../src/types';
 
@@ -12,7 +13,7 @@ function setup(list: () => Promise<{ total: number }>) {
 		mappingStore: new MappingStore({ fileToMemory: {}, memoryToFile: {}, entityToFile: {}, contentHashes: {} }),
 		app: {},
 		client: { memories: { list: vi.fn(list) } },
-		clientGeneration: 1,
+		connection: new Connection(),
 		graphRevision: 0,
 		statusBar,
 	});
@@ -54,7 +55,7 @@ describe('status bar after a sync', () => {
 	it('an answer from an earlier connection is ignored', async () => {
 		const { p, statusBar, emit } = setup(async () => ({ total: 8 }));
 		emit({ type: 'ingest-complete', path: 'a.md', itemId: 'a' });
-		p.clientGeneration = 2;
+		p.connection.end();
 		await settle();
 		expect(statusBar.setCount).not.toHaveBeenCalled();
 	});

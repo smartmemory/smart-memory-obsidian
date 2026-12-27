@@ -19,7 +19,7 @@ export function registerAutolinkCommand(plugin: SmartMemoryPlugin): void {
 				return;
 			}
 			if (isPathExcluded(file.path, plugin.settings, 'autolink-command', true)) return;
-			const client = plugin.client;
+			const { client, connection } = plugin;
 			if (!client) {
 				new Notice('SmartMemory: not connected');
 				return;
@@ -108,6 +108,7 @@ export function registerAutolinkCommand(plugin: SmartMemoryPlugin): void {
 			}
 
 			const text = await plugin.app.vault.read(file);
+			if (!connection.live) return;
 			const proposals = findEntityMentions(text, candidates);
 
 			if (proposals.length === 0) {
