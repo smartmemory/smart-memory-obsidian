@@ -2,7 +2,7 @@
 
 All notable changes to the SmartMemory Obsidian plugin are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
-## Unreleased
+## 2.0.12 - 2026-12-27
 
 Fixes found while preparing the plugin's film (OBSIDIAN-DEMO-FILM-1).
 
@@ -32,6 +32,9 @@ Fixes found while preparing the plugin's film (OBSIDIAN-DEMO-FILM-1).
 - **Error messages are short and hide keys and addresses,** also in the graph pane, so they can be on a shared screen. The API key you use is taken out of every refusal.
 - **The developer console holds nothing private.** No note text, file names, memory ids, server address, workspace or raw errors, only what failed and why in fixed words. So its lines can go into a bug report. The graph pane is a separate package and writes its own lines.
 - **Search says "Searching..." until the answer is there,** no longer "No results". An emptied search field shows nothing.
+
+### Changed
+- **With a local (Lite) server, the text of a note is kept in the plugin's `data.json` while its save waits for an answer.** If no answer comes, it stays there until a later save of that note is answered. That file syncs if you sync your vault's configuration folder.
 
 ### Known limits
 - If writing a note's header takes more than a minute, the header can name a removed memory until the note's text changes.
