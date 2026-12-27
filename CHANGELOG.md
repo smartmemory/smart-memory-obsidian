@@ -38,6 +38,7 @@ Fixes found while preparing the plugin's film (OBSIDIAN-DEMO-FILM-1).
 
 ### Known limits
 - If writing a note's header takes more than a minute, the header can name a removed memory until the note's text changes.
+- The plugin does not notice an edit made within two seconds after it wrote the note's header. The text is sent with the next edit, or when you save the note by hand. Earlier versions do the same.
 
 ## 2.0.11 - 2026-12-26
 
