@@ -1,7 +1,8 @@
 /**
- * An edited note never loses its memory: the new text is saved first, and only
- * then is an older item removed. Every step is broken once here, and the next
- * save must leave exactly one item, with the newest text.
+ * An edit saves the new text first, and only then is an older item removed. Every
+ * step is broken once here. The next save leaves one item with the newest text.
+ * Not so in Lite when a save was stored and its answer is lost: that item stays
+ * beside the new one. The older item also stays while an unsaved copy names it.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { noteWasDeleted } from '../src/bridge/note-id';

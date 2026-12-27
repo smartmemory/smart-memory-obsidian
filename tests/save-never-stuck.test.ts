@@ -198,3 +198,114 @@ describe.each<Kind>(['cloud', 'lite'])('the connection ends during a save, %s mo
 		expect(v.store.getMemoryId(PATH)).toBe('item-1');
 	});
 });
+
+const saveMappings = (work: () => Promise<void>) => { (v.service as any).onMappingsChanged = work; };
+
+describe.each<Kind>(['cloud', 'lite'])('something else a save waits for does not end, %s mode', (kind) => {
+	beforeEach(() => { world(kind); });
+
+	it('the server asks for a day of patience: the next save does not wait that long', async () => {
+		instead.POST = [async () => json(503, { detail: 'busy' }, { 'retry-after': '86400' })];
+		const first = begin('one');
+		await pass();
+		const second = begin('two');
+		await pass(2 * MINUTE);
+		expect([first.end, second.end]).toEqual(['saved', 'saved']);
+		expect(server.texts()).toEqual(['two']);
+	});
+
+	it('the note cannot be read: that save fails and the next one runs', async () => {
+		vi.spyOn(v.app.vault, 'read').mockImplementationOnce(NEVER);
+		const first = begin('one');
+		await pass();
+		const second = begin('two');
+		await pass(2 * MINUTE);
+		expect(first.end).toBeInstanceOf(Error);
+		expect(second.end).toBe('saved');
+		expect(server.texts()).toEqual(['two']);
+	});
+
+	it('one note of a folder cannot be read: the import ends', async () => {
+		vi.spyOn(v.app.vault, 'read').mockImplementationOnce(NEVER);
+		const folder = beginFolder(['a', 'b', 'c', 'd']);
+		await pass(2 * MINUTE);
+		expect(folder.end).toEqual({ succeeded: 3, failed: 1, skipped: 0 });
+		expect(v.service.batchInProgress).toBe(false);
+	});
+
+	it('the list of notes cannot be written: the saves go on, and no older item is removed', async () => {
+		saveMappings(NEVER);
+		const first = begin('one');
+		await pass();
+		const second = begin('two');
+		await pass(5 * MINUTE);
+		expect([first.end, second.end]).toEqual(['saved', 'saved']);
+		expect(server.memories.delete).not.toHaveBeenCalled();
+	});
+
+	it('the header cannot be written: the next save runs, and the late write puts no older id there', async () => {
+		const { processFrontMatter } = v.app.fileManager;
+		let late: () => Promise<void> = async () => {};
+		vi.spyOn(v.app.fileManager, 'processFrontMatter').mockImplementationOnce((file: any, fn: any) =>
+			new Promise<void>((resolve, reject) => { late = () => processFrontMatter(file, fn).then(resolve, reject); }));
+		const first = begin('one');
+		await pass();
+		const second = begin('two');
+		await pass(2 * MINUTE);
+		expect([first.end, second.end]).toEqual(['saved', 'saved']);
+		const header = { ...v.notes.get(PATH)!.fm };
+		expect(header.resource).toBe(`smartmemory://ws/${v.store.getMemoryId(PATH)}`);
+		await late().catch(() => {});
+		await pass();
+		expect(v.notes.get(PATH)!.fm).toEqual(header);
+	});
+
+	it('a listener that throws does not end a folder import early', async () => {
+		const request = hold('POST');
+		(v.service as any).onEvent = (event: any) => { if (event.type === 'batch-progress') throw new Error('listener'); };
+		const folder = beginFolder(['a', 'b', 'c', 'd']);
+		await pass();
+		expect([folder.end, v.service.batchInProgress]).toEqual(['waiting', true]);
+		request.answer();
+		await pass();
+		expect(folder.end).toEqual({ succeeded: 4, failed: 0, skipped: 0 });
+		expect(v.service.batchInProgress).toBe(false);
+	});
+});
+
+describe('the removal of one older item gets no answer', () => {
+	/** Every removal of this item, while the others go through. */
+	const breakRemoval = (id: string, how: () => Promise<any>) => {
+		net.requestUrl = (p: any) => {
+			if (p.method !== 'DELETE' || !p.url.includes(id)) return serve(p);
+			sent.push(`DELETE ${id}`);
+			return how();
+		};
+	};
+
+	it('in Lite: the ones behind it are removed in the same pass', async () => {
+		world('lite');
+		breakRemoval('item-1', () => Promise.reject(new Error('net::ERR_CONNECTION_RESET')));
+		for (const text of ['one', 'two', 'three', 'four']) {
+			begin(text);
+			await pass(5000);
+		}
+		expect(server.texts()).toEqual(['one', 'four']);
+	});
+
+	it('hosted: a save waits for that one only, and the others are removed after it', async () => {
+		world('cloud');
+		for (const id of ['old-1', 'old-2', 'old-3']) {
+			server.items.set(id, { content: id });
+			v.store.replace(id);
+		}
+		breakRemoval('old-1', NEVER);
+		begin('one');
+		await pass();
+		const other = begin('other', 'Notes/b.md');
+		await pass(6 * MINUTE);
+		expect(other.end).toBe('saved');
+		expect(sent.filter(s => !s.startsWith('GET'))).toEqual(['POST one', 'DELETE old-1', 'POST other', 'DELETE old-2', 'DELETE old-3', 'DELETE old-1']);
+		expect(server.texts()).toEqual(['old-1', 'one', 'other']);
+	});
+});

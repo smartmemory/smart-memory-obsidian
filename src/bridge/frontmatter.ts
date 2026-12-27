@@ -3,6 +3,7 @@ import type { App, TFile } from 'obsidian';
 import type { SmartMemorySettings } from '../types';
 import { buildResource, parseResource } from './okf';
 import { isPathExcluded } from '../util/exclusions';
+import { onDisk } from '../util/in-time';
 import { ensureResourceWorkspace } from './resource-workspace';
 
 export interface EnrichmentData {
@@ -46,6 +47,7 @@ export async function writeSmartMemoryFrontmatter(
 	isLive: () => boolean = () => true,
 ): Promise<{ ok: true } | { ok: false; error: Error }> {
 	if (isPathExcluded(file.path, settings, 'frontmatter-write')) return { ok: true };
+	let givenUp = false;
 	try {
 		// BUG-OBSIDIAN-LITE-SAVE-RECEIPT-1: Lite has no workspace id; its resources use the install's OKF namespace.
 		const workspace = await ensureResourceWorkspace(settings);
@@ -54,8 +56,10 @@ export async function writeSmartMemoryFrontmatter(
 				? 'SmartMemory Lite did not report its OKF namespace (/health okf_namespace); update SmartMemory Lite to write note ids'
 				: 'SmartMemory resource workspace must be non-empty');
 		}
-		await app.fileManager.processFrontMatter(file, (fm: Frontmatter) => {
+		await onDisk(app.fileManager.processFrontMatter(file, (fm: Frontmatter) => {
 			if (!isLive()) throw new Error('the connection changed, nothing was written');
+			// By now a later save may have written a newer id.
+			if (givenUp) throw new Error('the note was free too late, nothing was written');
 			if (okfConformanceEnabled(settings)) dropForeign(fm, workspace);
 			if (fm.smartmemory !== undefined && fm.smartmemory !== null && !isMapping(fm.smartmemory)) {
 				console.warn('[smartmemory] Rejecting invalid OKF smartmemory extension: expected a mapping');
@@ -71,9 +75,10 @@ export async function writeSmartMemoryFrontmatter(
 				if (data.entities) extension.entities = data.entities.map(formatEntity);
 				if (data.relations) mergeEdges(extension, data.relations.map(formatEdge));
 			}
-		});
+		}), 'the note could not be written');
 		return { ok: true };
 	} catch (err) {
+		givenUp = true;
 		console.warn(`[smartmemory] OKF frontmatter write rejected: ${logReason(err)}`);
 		return { ok: false, error: err instanceof Error ? err : new Error(String(err)) };
 	}

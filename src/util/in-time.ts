@@ -8,3 +8,11 @@ export function inTime<T>(work: Promise<T>, limitMs: number, late: () => Error):
 		void work.then(resolve, reject).finally(() => { window.clearTimeout(timer); });
 	});
 }
+
+/** Long for a disk, but a synced folder may fetch a file first. */
+const DISK_LIMIT_MS = 60_000;
+
+/** Waits for the vault or for the plugin's own data. `what` completes the sentence for the user. */
+export function onDisk<T>(work: Promise<T>, what: string): Promise<T> {
+	return inTime(work, DISK_LIMIT_MS, () => new Error(`${what} in time`));
+}

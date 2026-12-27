@@ -1,6 +1,7 @@
 /**
  * Saves of one note run one after another, whatever started them, and a request
- * that is never answered does not stop them. Different notes do not wait.
+ * that is never answered does not stop them. Each note has its own queue. Only a
+ * hosted save also waits for the removal of an older item that is under way.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SmartMemoryClient } from '@smartmemory/sdk-js/core';

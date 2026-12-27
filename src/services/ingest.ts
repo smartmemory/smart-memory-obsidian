@@ -8,6 +8,7 @@ import { parseOkf, parseResource, type OkfDocument } from '../bridge/okf';
 import { resourceWorkspace } from '../bridge/resource-workspace';
 import { inTurn } from './save-queue';
 import { isPathExcluded } from '../util/exclusions';
+import { onDisk } from '../util/in-time';
 import { logReason } from '../util/safe-reason';
 import { readSaveReceipt, storedDespiteFailure, type SavedItem } from './save-receipt';
 
@@ -103,6 +104,8 @@ export class IngestService {
 	private stored: Promise<boolean> = Promise.resolve(true);
 	/** Older items are removed only while nothing is saved: the hosted service may answer a save at the old path of a renamed note with one of them. */
 	private removing: Promise<void> = Promise.resolve();
+	/** Items whose removal failed. They go last, so that one of them cannot keep the others waiting in every pass. */
+	private notRemoved = new Set<string>();
 	public get inProgress(): number {
 		return this.saving;
 	}
@@ -145,7 +148,8 @@ export class IngestService {
 	private notifyMappingsChanged(): void {
 		// Not awaited: a list that cannot be written should not break ingest.
 		// Only the removal of an older item waits for it.
-		this.stored = Promise.resolve(this.onMappingsChanged?.()).then(() => true, () => {
+		const write = async () => this.onMappingsChanged?.();
+		this.stored = onDisk(write(), 'the list of notes could not be written').then(() => true, () => {
 			console.warn('[smartmemory] the list of notes could not be written');
 			return false;
 		});
@@ -162,9 +166,9 @@ export class IngestService {
 	}
 
 	/**
-	 * A request other than a save, which fails when the connection ends. The
-	 * connection never answers it then, and the next save of the note, perhaps on
-	 * a new connection, would wait for it forever.
+	 * A request other than a save, which fails when the connection ends. Else the
+	 * next save of the note, perhaps on a new connection, would wait up to five
+	 * minutes for an answer that is of no use any more (connection.ts drops it).
 	 */
 	private async ask<T>(request: () => Promise<T>): Promise<T> {
 		if (!this.isLive()) throw new Error('the connection has ended');
@@ -252,8 +256,13 @@ export class IngestService {
 			console.warn('[smartmemory] older items stay until the list of notes can be written');
 			return;
 		}
+		const failed = (id: string) => Number(this.notRemoved.has(id));
+		waiting.sort((a, b) => failed(a) - failed(b));
+		let tried = false;
 		for (const id of waiting) {
 			if (!this.isLive()) return;
+			// A hosted save waits for this pass, so it waits for one removal only. The pass after it does the rest.
+			if (tried && this.saving > 0 && this.settings.mode !== 'lite') break;
 			if (this.store.getFilePath(id)) {
 				this.store.forgetReplaced(id);
 				continue;
@@ -261,16 +270,17 @@ export class IngestService {
 			// A copy that was not saved yet still names it. The copy never takes it
 			// over (ownHeaderId), and it goes once the copy has a memory of its own.
 			if (notesNaming(this.app, id).some(file => !this.store.getMemoryId(file.path) && !isPathExcluded(file.path, this.settings, 'ingest-file'))) continue;
+			tried = true;
 			try {
 				await this.ask(() => this.client.memories.delete(id));
 			} catch (err) {
 				if (!isNotFound(err)) {
+					this.notRemoved.add(id);
 					console.warn(`[smartmemory] an older item was not removed, the next save tries again: ${logReason(err)}`);
-					// Without an answer the next one would only make the saves wait longer.
-					if (!isAnswer(err)) break;
 					continue;
 				}
 			}
+			this.notRemoved.delete(id);
 			this.store.replacedRemoved(id);
 		}
 		for (const id of gone) if (notesNaming(this.app, id).length === 0) this.store.forgetReplaced(id);
@@ -326,7 +336,7 @@ export class IngestService {
 		if (!this.isLive()) return { itemId: '', skipped: 'stopped' };
 		if (excluded()) return { itemId: '', skipped: 'excluded' };
 		if (this.isGone(file)) return { itemId: '', skipped: 'deleted' };
-		const raw = await this.app.vault.read(file);
+		const raw = await onDisk(this.app.vault.read(file), 'the note could not be read');
 		if (!this.isLive()) return { itemId: '', skipped: 'stopped' };
 		if (excluded()) return { itemId: '', skipped: 'excluded' };
 		// Parse OKF rather than discarding frontmatter wholesale. The body is
@@ -631,8 +641,13 @@ export class IngestService {
 		this.settings = settings;
 	}
 
+	/** A listener that fails must not end a save or a folder import. */
 	private emit(event: IngestEvent): void {
-		this.onEvent?.(event);
+		try {
+			this.onEvent?.(event);
+		} catch (err) {
+			console.warn(`[smartmemory] showing the state of a save failed: ${logReason(err)}`);
+		}
 	}
 }
 
@@ -680,12 +695,6 @@ function stripLeadingFrontmatter(raw: string): string {
 
 function isNotFound(err: unknown): boolean {
 	return (err as { status?: number } | null)?.status === 404;
-}
-
-/** The server answered, with a failure. */
-function isAnswer(err: unknown): boolean {
-	const status = (err as { status?: number } | null)?.status;
-	return typeof status === 'number' && status > 0;
 }
 
 /** The server did not take it. After any other failure it may have it. */

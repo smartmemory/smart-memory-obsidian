@@ -8,7 +8,7 @@ import type { MappingStore } from '../bridge/mapping-store';
  */
 const last = new WeakMap<MappingStore, WeakMap<TFile, Promise<void>>>();
 
-/** Runs `work` when the earlier saves of this note have ended, however they ended. Other notes do not wait. */
+/** Runs `work` when the earlier saves of this note have ended, however they ended. It must end by itself: every wait in it needs a limit. Other notes have their own queue. */
 export function inTurn<T>(store: MappingStore, file: TFile, work: () => Promise<T>): Promise<T> {
 	const notes = last.get(store) ?? new WeakMap<TFile, Promise<void>>();
 	last.set(store, notes);

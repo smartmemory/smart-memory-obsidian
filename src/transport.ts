@@ -63,6 +63,16 @@ export function createObsidianFetch(limitMs = ANSWER_LIMIT_MS): typeof fetch {
 	};
 }
 
+/**
+ * The SDK waits as long as a busy server asks, without a limit, and the next
+ * save of the note waits with it. After this it tries again anyway.
+ */
+const LONGEST_RETRY_WAIT_S = 60;
+
+function shortenRetryWait(headers: Headers): void {
+	if (Number(headers.get('retry-after')) > LONGEST_RETRY_WAIT_S) headers.set('retry-after', String(LONGEST_RETRY_WAIT_S));
+}
+
 /** Obsidian cannot cancel a request, so only the wait for it ends. */
 function noAnswer(): Error {
 	console.warn('[smartmemory] a request got no answer in time, it is given up');
@@ -147,6 +157,7 @@ function toFetchResponse(result: RequestUrlResponse, key: string): Response {
 	const received = typeof result.text === 'string' ? result.text : '';
 	const body = success ? received : safeRefusal(received, key);
 	const headers = new Headers(result.headers);
+	shortenRetryWait(headers);
 	const foreign = status !== 204 && status !== 205 && !isJsonBody(body);
 	let reason = '';
 	if (foreign) {
