@@ -30,7 +30,7 @@ function useMarkdownLinks(vaultDir: string): void {
 	writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), useMarkdownLinks: true }));
 }
 
-const clickIntoNote = (page: Page) => page.locator('.workspace-leaf.mod-active .cm-content').click();
+const clickIntoNote = (page: Page) => page.locator('.workspace-split.mod-root .cm-content').click();
 
 test.describe('side panels', () => {
 	test.use({
