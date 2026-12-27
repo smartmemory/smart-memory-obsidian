@@ -18,6 +18,7 @@ export class RecallModal extends Modal {
 	private plugin: SmartMemoryPlugin;
 	private query: string;
 	private connection: Connection;
+	private closed = false;
 	private stopWaiting: () => void = () => {};
 	private stopListening: () => void = () => {};
 
@@ -61,12 +62,14 @@ export class RecallModal extends Modal {
 				excludeOriginPrefixes: RECALL_EXCLUDE_ORIGIN_PREFIXES,
 				leaveOutItemId: this.sourceFile ? noteMemoryId(this.plugin, this.sourceFile) : null,
 			});
+			if (this.closed) return;
 			// Filter empty-content legacy items — see search-view.ts.
 			const visible = results.filter((r) => (r.content || '').trim().length > 0 && !this.isSource(r) && !this.targetExcluded(r));
 			this.renderResults(resultsEl, visible);
 			this.stopListening = this.plugin.noteDeleted.on((itemId) =>
 				this.renderResults(resultsEl, visible.filter(r => r.itemId !== itemId && !noteWasDeleted(this.plugin, r.itemId))));
 		} catch (err) {
+			if (this.closed) return;
 			console.warn('[smartmemory] recall failed', err);
 			resultsEl.empty();
 			resultsEl.setText(`Search failed: ${safeReason(err)}`);
@@ -74,6 +77,7 @@ export class RecallModal extends Modal {
 	}
 
 	onClose(): void {
+		this.closed = true;
 		this.stopWaiting();
 		this.stopListening();
 		this.contentEl.empty();

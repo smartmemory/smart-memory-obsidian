@@ -28,13 +28,14 @@ export class DrawnNote {
 	}
 
 	/** True when a click into `view` made it active and nothing changed. */
-	keeps(view: ItemView, active: WorkspaceLeaf | null): boolean {
+	private keeps(view: ItemView, active: WorkspaceLeaf | null): boolean {
 		return active?.view === view && this.shown && !this.changed();
 	}
 
 	/** Draws again when the note, its memory, or what the server knows of it became another. */
 	follow(view: ItemView, redraw: () => void): void {
 		const check = () => { if (this.changed()) redraw(); };
+		view.registerEvent(this.plugin.app.workspace.on('active-leaf-change', (leaf) => { if (!this.keeps(view, leaf)) redraw(); }));
 		view.registerEvent(this.plugin.app.workspace.on('file-open', check));
 		view.register(this.plugin.noteChanged.on((path) => {
 			if (path !== null && path === this.path) redraw();

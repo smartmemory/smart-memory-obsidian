@@ -37,11 +37,6 @@ export class EntityView extends ItemView {
 		await this.refresh();
 	}
 
-	/** Follow the active note. */
-	activePaneChanged(leaf: WorkspaceLeaf | null): void {
-		if (!this.drawn.keeps(this, leaf)) void this.refresh();
-	}
-
 	async refresh(file?: TFile | null): Promise<void> {
 		const root = this.rootEl;
 		if (!root) return;

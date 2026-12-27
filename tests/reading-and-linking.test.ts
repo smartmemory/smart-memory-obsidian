@@ -293,7 +293,7 @@ describe('in a vault', () => {
 		await view.onOpen();
 		const chip = view.contentEl.querySelector('.smartmemory-entity-chips')!.firstElementChild!;
 		h.plugin.mappingStore.set('Public/note.md', 'item-9');
-		view.activePaneChanged({ view } as any);
+		h.handlers.get('active-leaf-change')!({ view });
 		await h.flush();
 		expect(view.contentEl.contains(chip)).toBe(false);
 	});
@@ -305,10 +305,10 @@ describe('in a vault', () => {
 		await view.onOpen();
 		const chip = view.contentEl.querySelector('.smartmemory-entity-chips')!.firstElementChild!;
 		expect(chip.textContent).toContain('Target');
-		view.activePaneChanged({ view } as any);
+		h.handlers.get('active-leaf-change')!({ view });
 		await settle();
 		expect(view.contentEl.contains(chip)).toBe(true);
-		view.activePaneChanged(h.view.leaf);
+		h.handlers.get('active-leaf-change')!(h.view.leaf);
 		await h.flush();
 		expect(view.contentEl.contains(chip)).toBe(false);
 	});
@@ -382,5 +382,44 @@ describe('in a vault', () => {
 		expect(results.textContent).toBe('No results');
 		type('');
 		expect(results.textContent).toBe('');
+	});
+
+	it.each([
+		['search, an answer', 'search', false], ['search, a failure', 'search', true],
+		['recall, an answer', 'recall', false], ['recall, a failure', 'recall', true],
+	])('what comes after closing is not shown: %s', async (_name, where, fails) => {
+		h = await exclusionVault(false);
+		let reply = () => {};
+		const items = [{ item_id: 'late', content: 'Late text' }];
+		h.plugin.searchService = new SearchService({ memories: { search: () => new Promise((yes, no) => {
+			reply = () => (fails ? no(new Error('late failure')) : yes(items));
+		}) } } as any);
+		const listen = vi.spyOn(h.plugin.noteDeleted, 'on');
+		const view: any = where === 'search' ? new SearchView({} as any, h.plugin) : new RecallModal(h.app, h.plugin, 'q');
+		const opened = view.onOpen();
+		const asked = where === 'search' ? view.runSearch('q') : opened;
+		await settle();
+		await view.onClose();
+		const before = view.contentEl.textContent;
+		const listeners = listen.mock.calls.length;
+		reply();
+		await asked;
+		expect(view.contentEl.textContent).toBe(before);
+		expect(listen.mock.calls.length).toBe(listeners);
+	});
+
+	it('a search closed before it was sent is not sent', async () => {
+		h = await exclusionVault(false);
+		vi.useFakeTimers();
+		const search = vi.fn(async () => []);
+		h.plugin.searchService = new SearchService({ memories: { search } } as any);
+		const view = new SearchView({} as any, h.plugin);
+		await view.onOpen();
+		const input = view.contentEl.querySelector('input')!;
+		input.value = 'one';
+		input.dispatchEvent(new Event('input'));
+		await view.onClose();
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(search).not.toHaveBeenCalled();
 	});
 });

@@ -66,18 +66,9 @@ export abstract class SmartMemoryPanelBase extends ItemView {
 		this.rootEl.empty();
 		this.rootEl.addClass(this.rootClass());
 
-		this.registerEvent(
-			this.plugin.app.workspace.on('active-leaf-change', (leaf) => this.activePaneChanged(leaf)),
-		);
-
 		this.drawn.follow(this, () => void this.refresh());
 
 		await this.refresh();
-	}
-
-	/** Follow the active note. */
-	private activePaneChanged(leaf: WorkspaceLeaf | null): void {
-		if (!this.drawn.keeps(this, leaf)) void this.refresh();
 	}
 
 	/** Force a re-render. Optionally pass a specific file (defaults to active). */
