@@ -18,9 +18,9 @@
  */
 import { ItemView, WorkspaceLeaf, TFile } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
-import { readSmartMemoryId } from '../bridge/frontmatter';
+import { noteMemoryId } from '../bridge/note-id';
 import { isPathExcluded } from '../util/exclusions';
-import { resourceWorkspace } from '../bridge/resource-workspace';
+import { DrawnNote } from './drawn-note';
 
 export abstract class SmartMemoryPanelBase extends ItemView {
 	protected plugin: SmartMemoryPlugin;
@@ -28,12 +28,12 @@ export abstract class SmartMemoryPanelBase extends ItemView {
 	protected currentFile: TFile | null = null;
 	/** Increments on every refresh; stale fetches drop by comparing. */
 	protected refreshSeq = 0;
-	/** The answer for `currentFile`, or its error with the Retry button, is on the screen. */
-	private shown = false;
+	private drawn: DrawnNote;
 
 	constructor(leaf: WorkspaceLeaf, plugin: SmartMemoryPlugin) {
 		super(leaf);
 		this.plugin = plugin;
+		this.drawn = new DrawnNote(plugin);
 	}
 
 	abstract getViewType(): string;
@@ -69,18 +69,14 @@ export abstract class SmartMemoryPanelBase extends ItemView {
 			this.plugin.app.workspace.on('active-leaf-change', (leaf) => this.activePaneChanged(leaf)),
 		);
 
+		this.drawn.follow(this, () => void this.refresh());
+
 		await this.refresh();
 	}
 
-	/**
-	 * Follow the active note. A click into this panel makes the panel the active
-	 * pane too, and drawing it again then would take the clicked link or button
-	 * away before the click arrives.
-	 */
+	/** Follow the active note. */
 	private activePaneChanged(leaf: WorkspaceLeaf | null): void {
-		const sameNote = this.plugin.app.workspace.getActiveFile()?.path === this.currentFile?.path;
-		if (leaf?.view === this && this.shown && sameNote) return;
-		void this.refresh();
+		if (!this.drawn.keeps(this, leaf)) void this.refresh();
 	}
 
 	/** Force a re-render. Optionally pass a specific file (defaults to active). */
@@ -89,10 +85,10 @@ export abstract class SmartMemoryPanelBase extends ItemView {
 		if (!root) return;
 		const seq = ++this.refreshSeq;
 		root.empty();
-		this.shown = false;
 
 		const target = file ?? this.plugin.app.workspace.getActiveFile();
 		this.currentFile = target ?? null;
+		this.drawn.start(this.currentFile);
 
 		root.createEl('h3', { text: this.getDisplayText() });
 
@@ -105,9 +101,7 @@ export abstract class SmartMemoryPanelBase extends ItemView {
 			this.renderInfo(root, 'This note is in an excluded folder.');
 			return;
 		}
-		const itemId =
-			this.plugin.mappingStore.getMemoryId(target.path) ??
-			readSmartMemoryId(this.plugin.app, target, resourceWorkspace(this.plugin.settings));
+		const itemId = noteMemoryId(this.plugin, target);
 
 		if (!itemId) {
 			this.renderInfo(
@@ -131,11 +125,11 @@ export abstract class SmartMemoryPanelBase extends ItemView {
 
 		try {
 			await this.render(root, itemId, seq);
-			if (seq === this.refreshSeq) this.shown = true;
+			if (seq === this.refreshSeq) this.drawn.finish();
 		} catch (err) {
 			if (seq !== this.refreshSeq) return;
 			this.renderError(root, err);
-			this.shown = true;
+			this.drawn.finish();
 		}
 	}
 

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import SmartMemoryPlugin from '../src/main';
 import { Connection } from '../src/connection';
+import { PerIdCache } from '../src/services/per-id-cache';
+import { Signal } from '../src/util/signal';
 import { MappingStore } from '../src/bridge/mapping-store';
 import { DEFAULT_SETTINGS } from '../src/types';
 
@@ -14,6 +16,8 @@ function setup(list: () => Promise<{ total: number }>) {
 		app: {},
 		client: { memories: { list: vi.fn(list) } },
 		connection: new Connection(),
+		noteChanged: new Signal(),
+		panelCache: new PerIdCache(),
 		graphRevision: 0,
 		statusBar,
 	});

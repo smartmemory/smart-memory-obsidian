@@ -7,6 +7,8 @@ import { MarkdownView, TFile, TFolder } from 'obsidian';
 import { SmartMemoryClient } from '@smartmemory/sdk-js/core';
 import SmartMemoryPlugin from '../../src/main';
 import { Connection } from '../../src/connection';
+import { Signal } from '../../src/util/signal';
+import { noteWasDeleted } from '../../src/bridge/note-id';
 import { MappingStore } from '../../src/bridge/mapping-store';
 import { IngestService } from '../../src/services/ingest';
 import { SearchService } from '../../src/services/search';
@@ -31,6 +33,8 @@ export async function exclusionVault(excluded: boolean, path = 'Private/note.md'
 		terminal: false, result_availability: 'pending', status_version: 1, revision: 1,
 	};
 	const requests: Array<{ method: string; url: string; body: string }> = [];
+	/** What the server answers when one memory is read, by its id. */
+	const memories = new Map<string, { status?: number; body: unknown }>();
 	const pending = new Set<Promise<unknown>>();
 	let missing = false;
 	let onRequest: ((url: string) => void) | undefined;
@@ -42,6 +46,18 @@ export async function exclusionVault(excluded: boolean, path = 'Private/note.md'
 		if (missing && req.url === '/memory/item-1' && req.method === 'GET') {
 			res.writeHead(404, { 'Content-Type': 'application/json' });
 			res.end('{"detail":"missing"}');
+			return;
+		}
+		const one = req.method === 'GET' && memories.get(req.url!.replace('/memory/', ''));
+		if (one) {
+			res.writeHead(one.status ?? 200, { 'Content-Type': 'application/json' });
+			res.end(JSON.stringify(one.body));
+			return;
+		}
+		if (req.method === 'POST' && req.url === '/memory/search') {
+			// As the service does: never more than was asked for.
+			res.writeHead(200, { 'Content-Type': 'application/json' });
+			res.end(JSON.stringify({ ...response, items: response.items.slice(0, JSON.parse(body).top_k) }));
 			return;
 		}
 		res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -128,7 +144,8 @@ export async function exclusionVault(excluded: boolean, path = 'Private/note.md'
 		excludeFolders: excluded ? [' ./PRIVATE// '] : [], autoIngestOnSave: true, autoIngestOnCreate: true,
 		ingestDebounceMs: 500, inlineSuggestionsEnabled: true, contradictionBannerEnabled: true };
 	const plugin: any = Object.assign(Object.create(SmartMemoryPlugin.prototype), {
-		app, settings, client, connection: new Connection(), otherMappings: new Map(), mappingsScope: 'test', mappingStore: new MappingStore({ fileToMemory: {}, memoryToFile: {}, entityToFile: {}, contentHashes: {} }),
+		app, settings, client, connection: new Connection(), otherMappings: new Map(), mappingsScope: 'test',
+		noteDeleted: new Signal(), noteChanged: new Signal(), mappingStore: new MappingStore({ fileToMemory: {}, memoryToFile: {}, entityToFile: {}, contentHashes: {} }),
 		panelCache: new PerIdCache(), saveMappings: async () => {}, capabilityAvailable: () => true,
 		registerEvent: () => {}, register: (fn: any) => cleanups.push(fn),
 		addCommand: (cmd: any) => commands.set(cmd.id, cmd),
@@ -143,10 +160,10 @@ export async function exclusionVault(excluded: boolean, path = 'Private/note.md'
 		return flight;
 	};
 	plugin.ingestService = service;
-	plugin.searchService = new SearchService(client);
+	plugin.searchService = new SearchService(client, id => noteWasDeleted(plugin, id));
 	plugin.contradictionService = new ContradictionService(client);
 	return {
-		plugin, service, app, file, view, settings, requests, commands, handlers, read, root, response,
+		plugin, service, app, file, view, settings, requests, memories, commands, handlers, read, root, response,
 		get apiCalls() { return apiCalls; }, get writes() { return writes; }, initial,
 		map: () => plugin.mappingStore.set(file.path, 'item-1'),
 		/** Puts another note into the vault. */

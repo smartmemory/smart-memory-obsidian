@@ -3,6 +3,8 @@ import { RECALL_EXCLUDE_ORIGIN_PREFIXES } from './search';
 import type { SmartMemorySettings } from '../types';
 
 const MIN_QUERY_LENGTH = 20;
+/** Three are shown. The note itself and notes in excluded folders are left out of the answer. */
+const ASKED_FOR = 10;
 
 export type SuggestionFrequency = SmartMemorySettings['suggestionFrequency'];
 
@@ -89,7 +91,7 @@ export class SuggestionEngine {
 		try {
 			const results = await search.search({
 				query,
-				topK: 3,
+				topK: ASKED_FOR,
 				multiHop: false,
 				excludeOriginPrefixes: RECALL_EXCLUDE_ORIGIN_PREFIXES,
 			});

@@ -1,11 +1,11 @@
 import { ItemView, WorkspaceLeaf, type TFile, Notice } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
-import { readSmartMemoryId } from '../bridge/frontmatter';
+import { noteMemoryId } from '../bridge/note-id';
 import { RECALL_EXCLUDE_ORIGIN_PREFIXES } from '../services/search';
 import { entityNeighbors } from '../bridge/entity-edges';
 import { openNote } from '../util/open-note';
 import { isPathExcluded } from '../util/exclusions';
-import { resourceWorkspace } from '../bridge/resource-workspace';
+import { DrawnNote } from './drawn-note';
 
 export const ENTITY_VIEW_TYPE = 'smartmemory-entities';
 
@@ -16,12 +16,12 @@ export class EntityView extends ItemView {
 	/** Increments on every refresh; in-flight fetches whose seq doesn't match
 	 *  are discarded to prevent stale renders from rapid leaf changes. */
 	private refreshSeq = 0;
-	/** The names of `currentFile` are on the screen. */
-	private shown = false;
+	private drawn: DrawnNote;
 
 	constructor(leaf: WorkspaceLeaf, plugin: SmartMemoryPlugin) {
 		super(leaf);
 		this.plugin = plugin;
+		this.drawn = new DrawnNote(plugin);
 	}
 
 	getViewType(): string { return ENTITY_VIEW_TYPE; }
@@ -32,18 +32,13 @@ export class EntityView extends ItemView {
 		this.rootEl = this.contentEl;
 		this.rootEl.empty();
 		this.rootEl.addClass('smartmemory-entity-view');
+		this.drawn.follow(this, () => void this.refresh());
 		await this.refresh();
 	}
 
-	/**
-	 * Follow the active note. A click into this panel makes the panel the active
-	 * pane too, and drawing it again then would take the clicked name away
-	 * before the click arrives.
-	 */
+	/** Follow the active note. */
 	activePaneChanged(leaf: WorkspaceLeaf | null): void {
-		const sameNote = this.plugin.app.workspace.getActiveFile()?.path === this.currentFile?.path;
-		if (leaf?.view === this && this.shown && sameNote) return;
-		void this.refresh();
+		if (!this.drawn.keeps(this, leaf)) void this.refresh();
 	}
 
 	async refresh(file?: TFile | null): Promise<void> {
@@ -51,10 +46,10 @@ export class EntityView extends ItemView {
 		if (!root) return;
 		const seq = ++this.refreshSeq;
 		root.empty();
-		this.shown = false;
 
 		const target = file ?? this.plugin.app.workspace.getActiveFile();
 		this.currentFile = target ?? null;
+		this.drawn.start(this.currentFile);
 
 		root.createEl('h3', { text: 'Entities in this note' });
 
@@ -67,9 +62,7 @@ export class EntityView extends ItemView {
 			root.createDiv({ cls: 'smartmemory-entity-empty', text: 'This note is in an excluded folder.' });
 			return;
 		}
-		const itemId =
-			this.plugin.mappingStore.getMemoryId(target.path) ??
-			readSmartMemoryId(this.plugin.app, target, resourceWorkspace(this.plugin.settings));
+		const itemId = noteMemoryId(this.plugin, target);
 
 		if (!itemId) {
 			root.createDiv({
@@ -122,7 +115,7 @@ export class EntityView extends ItemView {
 				return;
 			}
 
-			this.shown = true;
+			this.drawn.finish();
 			const chips = root.createDiv({ cls: 'smartmemory-entity-chips' });
 			for (const entity of entities) {
 				if (!entity?.name) continue;

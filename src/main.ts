@@ -11,7 +11,9 @@ import { SmartMemorySettingTab } from './settings';
 import { StatusBarController } from './status-bar';
 import { MappingStore } from './bridge/mapping-store';
 import { adoptMappings, loadMappings, mappingScope, nameMappings, savedMappings, switchMappings } from './bridge/mapping-scopes';
-import { migrateLegacyFrontmatter, readSmartMemoryId, type Frontmatter } from './bridge/frontmatter';
+import { noteWasDeleted, ownHeaderId } from './bridge/note-id';
+import { Signal } from './util/signal';
+import { migrateLegacyFrontmatter, type Frontmatter } from './bridge/frontmatter';
 import { IngestService } from './services/ingest';
 import { SearchService } from './services/search';
 import { ContradictionService } from './services/contradiction';
@@ -51,6 +53,10 @@ export default class SmartMemoryPlugin extends Plugin {
 	mappingsScope = mappingScope(DEFAULT_SETTINGS);
 	/** The notes of other workspaces, by workspace. Never read, only kept. */
 	otherMappings = new Map<string, MappingStore>();
+	/** The memory whose note was deleted: what shows its text takes it off the screen. */
+	noteDeleted = new Signal<string>();
+	/** The path of a note the server knows more about now, or null when notes got another memory. */
+	noteChanged = new Signal<string | null>();
 	ingestService: IngestService | null = null;
 	searchService: SearchService | null = null;
 	contradictionService: ContradictionService | null = null;
@@ -285,7 +291,7 @@ export default class SmartMemoryPlugin extends Plugin {
 			void this.discoverWorkspace();
 		}
 
-		this.searchService = new SearchService(this.client);
+		this.searchService = new SearchService(this.client, (itemId) => noteWasDeleted(this, itemId));
 		this.contradictionService = new ContradictionService(this.client);
 
 		this.maybeStartIngestService();
@@ -333,9 +339,11 @@ export default class SmartMemoryPlugin extends Plugin {
 					this.statusBar?.setLastSync(new Date());
 					// A folder sync asks once, at its end, not once per note.
 					if (!this.ingestService?.batchInProgress) void this.refreshCount();
+					this.noteRenewed(event.path);
 					showFirstIngestTour(this);
 				} else if (event.type === 'enrichment-complete') {
 					this.graphRevision += 1;
+					this.noteRenewed(event.path);
 					this.statusBar?.setLastSync(new Date());
 				} else if (event.type === 'enrichment-timeout') {
 					this.surfaceEnrichmentTimeout(event.path);
@@ -625,7 +633,15 @@ export default class SmartMemoryPlugin extends Plugin {
 		void this.testConnection();
 	}
 
+	/** The panels ask again for what the server has just worked out. */
+	private noteRenewed(path: string): void {
+		const itemId = this.mappingStore.getMemoryId(path);
+		if (itemId) this.panelCache.invalidate(itemId);
+		this.noteChanged.emit(path);
+	}
+
 	async saveMappings(): Promise<void> {
+		this.noteChanged.emit(null);
 		await this.serializedSave();
 	}
 
@@ -640,7 +656,7 @@ export default class SmartMemoryPlugin extends Plugin {
 		let changed = 0;
 		for (const file of files) {
 			if (isPathExcluded(file.path, this.settings, 'mapping-backfill')) continue;
-			const id = readSmartMemoryId(this.app, file, resourceWorkspace(this.settings));
+			const id = ownHeaderId(this, file);
 			if (!id) continue;
 			const known = this.mappingStore.getMemoryId(file.path);
 			if (known === id) continue;

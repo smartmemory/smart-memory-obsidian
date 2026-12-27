@@ -7,6 +7,7 @@ import { exclusionVault } from './helpers/exclusion-vault';
 import { registerIngestCommands } from '../src/commands/ingest';
 import { registerSearchCommands } from '../src/commands/search';
 import { registerAutolinkCommand } from '../src/commands/autolink';
+import { openMemory } from '../src/bridge/open-memory';
 import { RecallModal } from '../src/views/recall-modal';
 import { AutolinkModal } from '../src/views/autolink-modal';
 import { InlineSuggestions } from '../src/enrichers/suggestions';
@@ -28,7 +29,7 @@ it.each(['ingest', 'enrich', 'autolink', 'recall', 'import'])('explains excluded
 		registerSearchCommands(h.plugin);
 		if (action === 'import') {
 			h.settings.excludeFolders.push('SmartMemory Imports/');
-			await (new RecallModal(h.app, h.plugin, '') as any).createNoteFromResult({ title: 'Imported', content: 'body' });
+			await openMemory(h.plugin, { itemId: 'imported', title: 'Imported' });
 		} else {
 			const id = action === 'ingest' ? 'ingest-current-note' : action === 'enrich'
 				? 'enrich-current-note' : action === 'autolink'

@@ -8,7 +8,8 @@ import { isPathExcluded } from '../util/exclusions';
  * Wires Obsidian vault lifecycle events to plugin state:
  *
  *  - rename: update mapping store; preserves SmartMemory mapping under new path
- *  - delete: drop mapping (does NOT delete remote memory — local removal only)
+ *  - delete: drop mapping and remember the deletion, so that search leaves the
+ *    memory out (does NOT delete remote memory — local removal only)
  *  - modify: if auto-ingest-on-save, schedule debounced re-ingest
  *  - create: if auto-ingest-on-create, schedule a fresh ingest
  *
@@ -57,7 +58,9 @@ export class VaultEvents {
 		this.plugin.registerEvent(
 			app.vault.on('delete', (file: TAbstractFile) => {
 				if (!(file instanceof TFile)) return;
-				for (const store of everyMappingStore(this.plugin)) store.handleDelete(file.path);
+				const itemId = this.plugin.mappingStore.getMemoryId(file.path);
+				for (const store of everyMappingStore(this.plugin)) store.noteDeleted(file.path);
+				if (itemId) this.plugin.noteDeleted.emit(itemId);
 				this.modifyDebouncer.cancel(file.path);
 				this.createDebouncer.cancel(file.path);
 				void this.plugin.saveMappings();

@@ -21,6 +21,7 @@
 import { vi } from 'vitest';
 import { ItemView, TFile, WorkspaceLeaf, newDom } from '../__mocks__/obsidian';
 import { Connection } from '../../src/connection';
+import { Signal } from '../../src/util/signal';
 import { PerIdCache } from '../../src/services/per-id-cache';
 
 export interface FakeClient {
@@ -96,6 +97,8 @@ export function panelHarness(opts: FakePluginOverrides = {}): PanelHarness {
 	const plugin: any = {
 		client,
 		connection: new Connection(),
+		noteDeleted: new Signal(),
+		noteChanged: new Signal(),
 		settings: { apiUrl: 'http://localhost:9001', ...opts.settings },
 		// Default-true mirrors the real plugin (unknown caps assumed available).
 		capabilityAvailable: opts.capabilityAvailable ?? (() => true),

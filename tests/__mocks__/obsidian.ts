@@ -152,6 +152,7 @@ export class ItemView {
 	registerEvent(ref: any): void {
 		this._registeredEvents.push(ref);
 	}
+	register(_cleanup: () => void): void {}
 }
 
 export class WorkspaceLeaf {

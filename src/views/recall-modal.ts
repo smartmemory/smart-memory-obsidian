@@ -1,22 +1,24 @@
-import { App, Modal, Notice, TFile } from 'obsidian';
+import { App, Modal, TFile } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
 import type { Connection } from '../connection';
+import { openMemory } from '../bridge/open-memory';
 import type { SearchResult } from '../services/search';
 import { RECALL_EXCLUDE_ORIGIN_PREFIXES } from '../services/search';
 import { insertAtSpot, type InsertSpot } from '../util/insert-link';
 import { newNoteLink, noteLink, titleAsName } from '../util/note-link';
-import { writeSmartMemoryFrontmatter } from '../bridge/frontmatter';
-import { noteMemoryId } from '../bridge/note-id';
+import { noteMemoryId, noteWasDeleted } from '../bridge/note-id';
 import { isPathExcluded } from '../util/exclusions';
 
-/** One more is asked for: the open note itself usually comes first and is left out. */
 const RESULTS_SHOWN = 5;
+/** The open note, notes in excluded folders and memories without text are left out of the answer. */
+const RESULTS_ASKED_FOR = 30;
 
 export class RecallModal extends Modal {
 	private plugin: SmartMemoryPlugin;
 	private query: string;
 	private connection: Connection;
 	private stopWaiting: () => void = () => {};
+	private stopListening: () => void = () => {};
 
 	/** `spot` is the note and the place in it that the list was opened for. */
 	constructor(
@@ -53,15 +55,16 @@ export class RecallModal extends Modal {
 		try {
 			const results = await search.search({
 				query: this.query,
-				topK: RESULTS_SHOWN + 1,
+				topK: RESULTS_ASKED_FOR,
 				multiHop: true,
 				excludeOriginPrefixes: RECALL_EXCLUDE_ORIGIN_PREFIXES,
-				dedupeContent: true,
 				leaveOutItemId: this.sourceFile ? noteMemoryId(this.plugin, this.sourceFile) : null,
 			});
 			// Filter empty-content legacy items — see search-view.ts.
 			const visible = results.filter((r) => (r.content || '').trim().length > 0 && !this.isSource(r) && !this.targetExcluded(r));
-			this.renderResults(resultsEl, visible.slice(0, RESULTS_SHOWN));
+			this.renderResults(resultsEl, visible);
+			this.stopListening = this.plugin.noteDeleted.on((itemId) =>
+				this.renderResults(resultsEl, visible.filter(r => r.itemId !== itemId && !noteWasDeleted(this.plugin, r.itemId))));
 		} catch (err) {
 			resultsEl.empty();
 			resultsEl.setText(`Search failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -70,6 +73,7 @@ export class RecallModal extends Modal {
 
 	onClose(): void {
 		this.stopWaiting();
+		this.stopListening();
 		this.contentEl.empty();
 	}
 
@@ -80,7 +84,7 @@ export class RecallModal extends Modal {
 			return;
 		}
 
-		for (const result of results) {
+		for (const result of results.slice(0, RESULTS_SHOWN)) {
 			const row = container.createDiv({ cls: 'smartmemory-recall-result' });
 
 			const main = row.createDiv({ cls: 'smartmemory-recall-result-main' });
@@ -111,7 +115,7 @@ export class RecallModal extends Modal {
 
 			const openBtn = actions.createEl('button', { text: 'Open' });
 			openBtn.addEventListener('click', () => {
-				void this.openResult(result);
+				void openMemory(this.plugin, result);
 				this.close();
 			});
 		}
@@ -131,6 +135,7 @@ export class RecallModal extends Modal {
 	private linkTo(result: SearchResult, sourcePath: string): string | null {
 		const filePath = this.plugin.mappingStore.getFilePath(result.itemId);
 		if (filePath) return noteLink(this.app, filePath, sourcePath);
+		if (noteWasDeleted(this.plugin, result.itemId)) return null;
 		return newNoteLink(this.app, titleAsName(result.title));
 	}
 
@@ -147,54 +152,5 @@ export class RecallModal extends Modal {
 		if (this.spot && isPathExcluded(this.spot.path, this.plugin.settings, 'recall-insert-link', true)) return;
 		if (this.targetExcluded(result, true)) return;
 		insertAtSpot(this.app, this.spot, this.linkTo(result, this.spot?.path ?? ''));
-	}
-
-	private async openResult(result: SearchResult): Promise<void> {
-		const filePath = this.plugin.mappingStore.getFilePath(result.itemId);
-		if (filePath) {
-			const file = this.app.vault.getAbstractFileByPath(filePath);
-			if (file instanceof TFile) {
-				await this.app.workspace.getLeaf().openFile(file);
-				return;
-			}
-		}
-		// No vault file mapped — create one from the memory's content so the
-		// user can keep working with it inside Obsidian.
-		await this.createNoteFromResult(result);
-	}
-
-	private async createNoteFromResult(result: SearchResult): Promise<void> {
-		const safeTitle = titleAsName(result.title);
-		const basePath = `SmartMemory Imports/${safeTitle}.md`;
-		// Avoid clobbering an existing file: append a counter if needed.
-		let path = basePath;
-		let i = 2;
-		while (this.app.vault.getAbstractFileByPath(path)) {
-			path = `SmartMemory Imports/${safeTitle} (${i}).md`;
-			i++;
-		}
-		if (isPathExcluded(path, this.plugin.settings, 'recall-import-note', true)) return;
-		try {
-			const folder = 'SmartMemory Imports';
-			if (!this.app.vault.getAbstractFileByPath(folder)) {
-				await this.app.vault.createFolder(folder);
-			}
-			if (isPathExcluded(path, this.plugin.settings, 'recall-import-note', true)) return;
-			const file = await this.app.vault.create(path, result.content);
-			// Persist the note↔memory link so it survives a reload. The mapping
-			// store alone is in-memory until saveMappings() flushes it to
-			// data.json; we also stamp the smartmemory_id frontmatter (honoring
-			// the user's writeFrontmatterId setting) so the link is recoverable
-			// even if the mapping cache is ever lost. Without this the created
-			// note silently de-links on the next Obsidian restart.
-			this.plugin.mappingStore.set(file.path, result.itemId);
-			await this.plugin.saveMappings();
-			await writeSmartMemoryFrontmatter(this.app, file, { id: result.itemId }, this.plugin.settings);
-			await this.app.workspace.getLeaf().openFile(file);
-		} catch (err) {
-			new Notice(
-				`SmartMemory: could not create note: ${err instanceof Error ? err.message : String(err)}`,
-			);
-		}
 	}
 }

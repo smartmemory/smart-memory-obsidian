@@ -9,6 +9,7 @@ import { registerAutolinkCommand } from '../src/commands/autolink';
 import { writeSmartMemoryFrontmatter, clearSmartMemoryFrontmatter } from '../src/bridge/frontmatter';
 import { InlineSuggestions } from '../src/enrichers/suggestions';
 import { ContradictionBanner } from '../src/enrichers/contradiction';
+import { openMemory } from '../src/bridge/open-memory';
 import { RecallModal } from '../src/views/recall-modal';
 import { AutolinkModal } from '../src/views/autolink-modal';
 import { LineageModal } from '../src/views/lineage-modal';
@@ -106,9 +107,10 @@ const paths: Array<{ name: string; api: boolean; rewrite: boolean; run: (h: Vaul
 	{ name: 'recall-insert-link', api: false, rewrite: true, run: async h => {
 		await (modal(new RecallModal(h.app, h.plugin, 'query', h.file, openSpot(h.view)), h) as any).insertLink(result);
 	} },
-	{ name: 'recall-import-note', api: false, rewrite: true, run: async h => {
+	{ name: 'recall-import-note', api: true, rewrite: true, run: async h => {
 		if (h.settings.excludeFolders.length) h.settings.excludeFolders.push('SmartMemory Imports/');
-		await (modal(new RecallModal(h.app, h.plugin, 'query'), h) as any).createNoteFromResult(result);
+		h.memories.set(result.itemId, { body: { item_id: result.itemId, content: 'Its text.' } });
+		await openMemory(h.plugin, result);
 	} },
 	{ name: 'suggestion-insert-link', api: false, rewrite: true, run: async h => {
 		h.add('Public/target.md');

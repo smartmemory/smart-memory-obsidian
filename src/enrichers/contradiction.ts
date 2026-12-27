@@ -1,10 +1,9 @@
 import { MarkdownView, TFile, WorkspaceLeaf } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
-import { readSmartMemoryId } from '../bridge/frontmatter';
+import { noteMemoryId } from '../bridge/note-id';
 import { LineageModal } from '../views/lineage-modal';
 import { openNote } from '../util/open-note';
 import { isPathExcluded } from '../util/exclusions';
-import { resourceWorkspace } from '../bridge/resource-workspace';
 
 const BANNER_CLASS = 'smartmemory-contradiction-banner';
 
@@ -73,9 +72,7 @@ export class ContradictionBanner {
 			this.clearAllBanners();
 			return;
 		}
-		const itemId =
-			this.plugin.mappingStore.getMemoryId(file.path) ??
-			readSmartMemoryId(this.plugin.app, file, resourceWorkspace(this.plugin.settings));
+		const itemId = noteMemoryId(this.plugin, file);
 
 		if (!itemId) {
 			this.clearBannerOnLeaf(view.leaf);

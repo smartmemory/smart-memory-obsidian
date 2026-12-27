@@ -14,6 +14,8 @@ export class MappingStore {
 	private entityToFile: Record<string, string>;
 	private contentHashes: Record<string, string>;
 	private revisions: Record<string, number>;
+	/** Memories whose note the user deleted, with the path it had. */
+	private deleted: Record<string, string>;
 
 	constructor(initial: VaultMappings) {
 		this.fileToMemory = { ...initial.fileToMemory };
@@ -21,6 +23,7 @@ export class MappingStore {
 		this.entityToFile = { ...initial.entityToFile };
 		this.contentHashes = { ...initial.contentHashes };
 		this.revisions = { ...(initial.revisions ?? {}) };
+		this.deleted = { ...(initial.deleted ?? {}) };
 	}
 
 	set(filePath: string, itemId: string): void {
@@ -37,6 +40,19 @@ export class MappingStore {
 		}
 		this.fileToMemory[filePath] = itemId;
 		this.memoryToFile[itemId] = filePath;
+		delete this.deleted[itemId];
+	}
+
+	/** The user deleted the note. Its memory stays on the server and must not become a new note. */
+	noteDeleted(filePath: string): string | null {
+		const itemId = this.getMemoryId(filePath);
+		this.handleDelete(filePath);
+		if (itemId) this.deleted[itemId] = filePath;
+		return itemId;
+	}
+
+	wasDeleted(itemId: string): boolean {
+		return itemId in this.deleted;
 	}
 
 	getMemoryId(filePath: string): string | null {
@@ -142,7 +158,7 @@ export class MappingStore {
 	}
 
 	isEmpty(): boolean {
-		return Object.keys(this.fileToMemory).length === 0;
+		return Object.keys(this.fileToMemory).length === 0 && Object.keys(this.deleted).length === 0;
 	}
 
 	/** Takes over the notes of `other` that have no memory here. */
@@ -154,6 +170,9 @@ export class MappingStore {
 			this.setRevision(path, other.revisions[path]);
 		}
 		this.entityToFile = { ...other.entityToFile, ...this.entityToFile };
+		for (const [itemId, path] of Object.entries(other.deleted)) {
+			if (!this.memoryToFile[itemId]) this.deleted[itemId] = path;
+		}
 	}
 
 	toJSON(): VaultMappings {
@@ -163,6 +182,7 @@ export class MappingStore {
 			entityToFile: { ...this.entityToFile },
 			contentHashes: { ...this.contentHashes },
 			revisions: { ...this.revisions },
+			deleted: { ...this.deleted },
 			lastSyncTimestamp: new Date().toISOString(),
 		};
 	}

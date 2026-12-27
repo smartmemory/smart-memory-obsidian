@@ -11,12 +11,8 @@ export interface SearchOptions {
 	 *  surfaces like recall. Empty/undefined origin is left untouched
 	 *  (legacy items stay visible). */
 	excludeOriginPrefixes?: string[];
-	/** When true, drop subsequent results whose normalized content matches
-	 *  an earlier result. Server-side dedupe is by item_id only, so the
-	 *  same content can land twice with different IDs. */
-	dedupeContent?: boolean;
-	/** The memory of the note the user is in. It is left out, and with
-	 *  `dedupeContent` so is every copy of it, wherever it ranks. */
+	/** The memory of the note the user is in. It is left out, and so is what
+	 *  the server derived from it. Another note with the same text is not. */
 	leaveOutItemId?: string | null;
 }
 
@@ -52,7 +48,11 @@ export interface SearchResult {
 }
 
 export class SearchService {
-	constructor(private client: SmartMemoryClient) {}
+	constructor(
+		private client: SmartMemoryClient,
+		/** The text of a note the user deleted here must not come back. */
+		private noteWasDeleted: (itemId: string) => boolean = () => false,
+	) {}
 
 	async search(opts: SearchOptions): Promise<SearchResult[]> {
 		// SDK contract: search(query: string, options). The SDK maps camelCase
@@ -78,12 +78,7 @@ export class SearchService {
 		// we keep the first (highest-ranked) occurrence and drop subsequent
 		// duplicates. Cheap and correct regardless of upstream behavior.
 		const seen = new Set<string>();
-		const seenContent = new Set<string>();
-		if (opts.leaveOutItemId) {
-			seen.add(opts.leaveOutItemId);
-			const own = results.find((item) => item.item_id === opts.leaveOutItemId);
-			if (own && contentKey(own)) seenContent.add(contentKey(own));
-		}
+		if (opts.leaveOutItemId) seen.add(opts.leaveOutItemId);
 		const excludePrefixes = opts.excludeOriginPrefixes ?? [];
 		return results
 			.filter((item) => {
@@ -97,19 +92,23 @@ export class SearchService {
 				if (!id) return false;
 				if (seen.has(id)) return false;
 				seen.add(id);
-				if (opts.dedupeContent) {
-					const key = contentKey(item);
-					if (key && seenContent.has(key)) return false;
-					if (key) seenContent.add(key);
-				}
+				if (opts.leaveOutItemId && madeFrom(item) === opts.leaveOutItemId) return false;
+				if (this.noteWasDeleted(id)) return false;
 				return true;
 			})
 			.map(toSearchResult);
 	}
 }
 
-function contentKey(item: MemoryItem): string {
-	return (item.content || '').trim();
+/** The memory this one was made from by the server, such as the lasting copy of a note's memory. */
+function madeFrom(item: MemoryItem): string | null {
+	const from = (item as { derived_from?: unknown }).derived_from ?? (item.metadata as { derived_from?: unknown } | undefined)?.derived_from;
+	return typeof from === 'string' ? from : null;
+}
+
+/** The same title a result gets, for content that was read again. */
+export function memoryTitle(content: string): string {
+	return makeTitle(stripLeadingYaml(content));
 }
 
 function toSearchResult(item: MemoryItem): SearchResult {

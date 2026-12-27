@@ -16,6 +16,8 @@ export class SearchView extends ItemView {
 	private entityEl: HTMLInputElement | null = null;
 	private debounceTimer: number | null = null;
 	private requestSeq = 0;
+	/** What is on the screen as the answer. */
+	private shown: SearchResult[] = [];
 
 	constructor(leaf: WorkspaceLeaf, plugin: SmartMemoryPlugin) {
 		super(leaf);
@@ -73,6 +75,9 @@ export class SearchView extends ItemView {
 		this.entityEl.addEventListener('input', () => this.onQueryChange());
 
 		this.resultsEl = root.createDiv({ cls: 'smartmemory-search-results' });
+		this.register(this.plugin.noteDeleted.on((itemId) => {
+			if (this.shown.some(r => r.itemId === itemId)) this.renderResults(this.shown.filter(r => r.itemId !== itemId));
+		}));
 	}
 
 	/** Another connection: asks it the same question instead of showing the old answer. */
@@ -89,6 +94,7 @@ export class SearchView extends ItemView {
 		if (this.debounceTimer !== null) window.clearTimeout(this.debounceTimer);
 		// An answer to the query before this one no longer counts.
 		++this.requestSeq;
+		this.shown = [];
 		const query = this.effectiveQuery();
 		if (!query) {
 			this.resultsEl?.empty();
@@ -160,6 +166,7 @@ export class SearchView extends ItemView {
 		const el = this.resultsEl;
 		if (!el) return;
 		el.empty();
+		this.shown = results;
 
 		if (results.length === 0) {
 			this.renderEmpty('No results');
@@ -207,6 +214,6 @@ export class SearchView extends ItemView {
 	private async onResultClick(result: SearchResult): Promise<void> {
 		const filePath = this.plugin.mappingStore.getFilePath(result.itemId);
 		if (filePath && await openNote(this.plugin.app, filePath)) return;
-		new Notice('SmartMemory: this memory has no vault note. Future feature: create one.');
+		new Notice('SmartMemory: this memory has no note in this vault.');
 	}
 }

@@ -2,11 +2,11 @@ import type { App, TFile } from 'obsidian';
 import type { MemoryItem, MemoryNeighbor, MemoryRelation, SmartMemoryClient } from '@smartmemory/sdk-js/core';
 import type { MappingStore } from '../bridge/mapping-store';
 import type { SmartMemorySettings } from '../types';
-import { writeSmartMemoryFrontmatter, readSmartMemoryId } from '../bridge/frontmatter';
+import { writeSmartMemoryFrontmatter } from '../bridge/frontmatter';
+import { noteMemoryId } from '../bridge/note-id';
 import { parseOkf, type OkfDocument } from '../bridge/okf';
 import { isPathExcluded } from '../util/exclusions';
 import { readSaveReceipt, storedDespiteFailure, type SavedItem } from './save-receipt';
-import { resourceWorkspace } from '../bridge/resource-workspace';
 
 export type IngestEvent =
 	| { type: 'ingest-start'; path: string }
@@ -136,6 +136,10 @@ export class IngestService {
 		void Promise.resolve(this.onMappingsChanged?.()).catch(() => {});
 	}
 
+	private knownId(file: TFile): string | null {
+		return noteMemoryId({ app: this.app, mappingStore: this.store, settings: this.settings }, file);
+	}
+
 	/** The server item for `id`, or null when it is gone (404, or a 200 naming no item). Other failures rethrow so the caller can retry. */
 	private async remoteItem(id: string): Promise<MemoryItem | null> {
 		try {
@@ -199,7 +203,7 @@ export class IngestService {
 			}
 			const newHash = hashContent(content);
 			const oldHash = this.store.getContentHash(file.path);
-			const existingId = this.store.getMemoryId(file.path) ?? readSmartMemoryId(this.app, file, resourceWorkspace(this.settings));
+			const existingId = this.knownId(file);
 
 			let itemId: string;
 			let saved: SavedItem | undefined;
@@ -341,7 +345,7 @@ export class IngestService {
 	async enrichFile(file: TFile): Promise<void> {
 		const excluded = () => isPathExcluded(file.path, this.settings, 'enrichment');
 		if (excluded()) return;
-		const itemId = this.store.getMemoryId(file.path) ?? readSmartMemoryId(this.app, file, resourceWorkspace(this.settings));
+		const itemId = this.knownId(file);
 		if (!itemId) {
 			console.warn('[smartmemory] enrichFile skipped — no itemId for', file.path);
 			return;

@@ -7,6 +7,8 @@ import { noteLink } from '../util/note-link';
 import { noteMemoryId } from '../bridge/note-id';
 import { isPathExcluded } from '../util/exclusions';
 
+/** More are asked for, because the note itself and excluded ones are left out. */
+const SHOWN = 3;
 const WIDGET_CLASS = 'smartmemory-suggestion-widget';
 
 /**
@@ -55,6 +57,7 @@ export class InlineSuggestions {
 		);
 
 		// Clear widget when leaving the active leaf, or its note, to avoid stale floats
+		this.plugin.register(this.plugin.noteDeleted.on(() => this.clearWidget()));
 		const leave = () => {
 			this.clearWidget();
 			this.engine?.cancel();
@@ -95,8 +98,8 @@ export class InlineSuggestions {
 		const currentItemId = view.file ? noteMemoryId(this.plugin, view.file) : null;
 		const filtered = results.filter(r => {
 			const path = this.plugin.mappingStore.getFilePath(r.itemId);
-			return r.itemId !== currentItemId && (!path || !isPathExcluded(path, this.plugin.settings, 'suggestion-link-target'));
-		});
+			return r.itemId !== currentItemId && (!path || path !== view.file?.path) && (!path || !isPathExcluded(path, this.plugin.settings, 'suggestion-link-target'));
+		}).slice(0, SHOWN);
 		if (filtered.length === 0) return;
 
 		const widget = view.containerEl.createDiv({ cls: WIDGET_CLASS });

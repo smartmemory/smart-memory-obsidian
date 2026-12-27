@@ -3,10 +3,9 @@ import type { MemoryEntity } from '@smartmemory/sdk-js/core';
 import type SmartMemoryPlugin from '../main';
 import { findEntityMentions, EntityCandidate } from '../bridge/wikilinks';
 import { AutolinkModal } from '../views/autolink-modal';
-import { readSmartMemoryId } from '../bridge/frontmatter';
+import { noteMemoryId } from '../bridge/note-id';
 import { entityNeighbors } from '../bridge/entity-edges';
 import { isPathExcluded } from '../util/exclusions';
-import { resourceWorkspace } from '../bridge/resource-workspace';
 
 export function registerAutolinkCommand(plugin: SmartMemoryPlugin): void {
 	plugin.addCommand({
@@ -25,9 +24,7 @@ export function registerAutolinkCommand(plugin: SmartMemoryPlugin): void {
 				return;
 			}
 
-			const itemId =
-				plugin.mappingStore.getMemoryId(file.path) ??
-				readSmartMemoryId(plugin.app, file, resourceWorkspace(plugin.settings));
+			const itemId = noteMemoryId(plugin, file);
 			if (!itemId) {
 				new Notice('SmartMemory: this note has not been ingested yet');
 				return;

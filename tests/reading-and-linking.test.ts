@@ -228,18 +228,74 @@ describe('in a vault', () => {
 		for (const link of shown) expect(h.read(h.file)).toContain(link);
 	});
 
-	it.each(['our list', 'the header'])('recall leaves the open note and its copies out, known from %s', async known => {
+	it.each(['our list', 'the header'])('recall leaves out the open note and what was made from it, never another note with the same text, known from %s', async known => {
 		h = await exclusionVault(false, 'Public/note.md');
 		h.settings.workspaceId = '';
 		if (known === 'our list') h.map();
 		h.response.items = [
-			{ item_id: 'copy', content: 'own text' },
+			{ item_id: 'made', content: 'own text', derived_from: 'item-1' },
+			{ item_id: 'made-too', content: 'own text', metadata: { derived_from: 'item-1' } },
 			{ item_id: 'item-1', content: 'own text' },
+			{ item_id: 'twin', content: 'own text' },
 			...[1, 2, 3, 4, 5].map(n => ({ item_id: `other-${n}`, content: `other text ${n}` })),
 		];
 		const modal = new RecallModal(h.app, h.plugin, 'own text', h.file);
 		await modal.onOpen();
+		expect(texts(modal.contentEl, '.smartmemory-recall-result-title')).toEqual(['own text', ...[1, 2, 3, 4].map(n => `other text ${n}`)]);
+	});
+
+	it('recall still shows five when most of the answer is left out', async () => {
+		h = await exclusionVault(false, 'Public/note.md');
+		h.map();
+		h.settings.excludeFolders = ['Private'];
+		h.response.items = [{ item_id: 'item-1', content: 'own text' }];
+		for (let n = 1; n <= 12; n++) {
+			h.plugin.mappingStore.set(`Private/${n}.md`, `private-${n}`);
+			h.response.items.push({ item_id: `private-${n}`, content: 'private' });
+		}
+		for (let n = 1; n <= 7; n++) h.response.items.push({ item_id: `other-${n}`, content: `other text ${n}` });
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const modal = new RecallModal(h.app, h.plugin, 'own text', h.file);
+		await modal.onOpen();
 		expect(texts(modal.contentEl, '.smartmemory-recall-result-title')).toEqual([1, 2, 3, 4, 5].map(n => `other text ${n}`));
+	});
+
+	const news: Array<[string, () => void]> = [
+		['another note is open in the same pane', () => {
+			h.activate(h.add('Public/second.md'));
+			h.handlers.get('file-open')!(h.view.file);
+		}],
+		['the note got another memory', () => {
+			h.plugin.mappingStore.set('Public/note.md', 'item-9');
+			h.plugin.noteChanged?.emit(null);
+		}],
+		['the server knows more about the note', () => h.plugin.noteChanged?.emit('Public/note.md')],
+	];
+	it.each(news.flatMap(([name]) => [['entities', name], ['decisions', name]]))('the %s panel is drawn again when %s', async (panel, name) => {
+		h = await exclusionVault(false, 'Public/note.md');
+		h.map();
+		const view = panel === 'entities' ? new EntityView({} as any, h.plugin) : new DecisionsPanel({} as any, h.plugin);
+		await view.onOpen();
+		const before = view.contentEl.querySelector('h3, h4')!;
+		h.handlers.get('file-open')?.(h.file);
+		h.plugin.noteChanged?.emit('Public/unrelated.md');
+		await h.flush();
+		expect(view.contentEl.contains(before)).toBe(true);
+		news.find(n => n[0] === name)![1]();
+		await h.flush();
+		expect(view.contentEl.contains(before)).toBe(false);
+	});
+
+	it('a click into a panel that shows an old note draws the right one', async () => {
+		h = await exclusionVault(false, 'Public/note.md');
+		h.map();
+		const view = new EntityView({} as any, h.plugin);
+		await view.onOpen();
+		const chip = view.contentEl.querySelector('.smartmemory-entity-chips')!.firstElementChild!;
+		h.plugin.mappingStore.set('Public/note.md', 'item-9');
+		view.activePaneChanged({ view } as any);
+		await h.flush();
+		expect(view.contentEl.contains(chip)).toBe(false);
 	});
 
 	it('a click into a side panel does not draw it again, another note does', async () => {
