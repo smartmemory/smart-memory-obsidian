@@ -9,6 +9,13 @@
  * and the SDK's BaseAPI hard-wires bearer auth into every call.
  */
 import { requestUrl } from 'obsidian';
+import { inTime } from '../util/in-time';
+
+/**
+ * How long /health may take. A save in Lite can wait for it. The answer is
+ * small, but Lite answers one request at a time and may be busy with a save.
+ */
+const HEALTH_LIMIT_MS = 60_000;
 
 export interface HealthCapabilities {
 	delete: boolean;
@@ -55,11 +62,15 @@ export function healthUrlFor(baseUrl: string): string {
  * Failure (network, timeout, non-2xx, missing fields) defaults to cloud
  * assumption — the plugin should fall back to its existing cloud behaviors
  * rather than guess. `probed: false` tells the caller the probe didn't land.
+ * An answer after the limit is ignored.
  */
 export async function probeHealth(baseUrl: string): Promise<HealthProbeResult> {
 	const url = healthUrlFor(baseUrl);
 	try {
-		const resp = await requestUrl({ url, method: 'GET' });
+		const resp = await inTime(Promise.resolve(requestUrl({ url, method: 'GET' })), HEALTH_LIMIT_MS, () => {
+			console.warn('[smartmemory] /health gave no answer in time, it is given up');
+			return new Error('no answer in time');
+		});
 		if (resp.status !== 200) {
 			return { isLite: false, mode: null, capabilities: null, okfNamespace: null, probed: false };
 		}

@@ -1,4 +1,5 @@
 import { requestUrl, RequestUrlResponse } from 'obsidian';
+import { inTime } from './util/in-time';
 import { redact, safeText } from './util/safe-reason';
 
 /**
@@ -40,7 +41,7 @@ export function createObsidianFetch(limitMs = ANSWER_LIMIT_MS): typeof fetch {
 				// Else Obsidian throws an error that has the status only, and the
 				// server's own words are lost.
 				throw: false,
-			}), limitMs);
+			}), limitMs, noAnswer);
 			// If signal aborted while in-flight, surface the abort to the caller
 			// rather than returning the (now-undesired) response.
 			if (signal?.aborted) {
@@ -63,14 +64,9 @@ export function createObsidianFetch(limitMs = ANSWER_LIMIT_MS): typeof fetch {
 }
 
 /** Obsidian cannot cancel a request, so only the wait for it ends. */
-function inTime<T>(answer: Promise<T>, limitMs: number): Promise<T> {
-	return new Promise<T>((resolve, reject) => {
-		const timer = window.setTimeout(() => {
-			console.warn('[smartmemory] a request got no answer in time, it is given up');
-			reject(new DOMException('No answer in time', 'AbortError'));
-		}, limitMs);
-		void answer.then(resolve, reject).finally(() => { window.clearTimeout(timer); });
-	});
+function noAnswer(): Error {
+	console.warn('[smartmemory] a request got no answer in time, it is given up');
+	return new DOMException('No answer in time', 'AbortError');
 }
 
 function abortError(signal: AbortSignal): Error {
