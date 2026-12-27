@@ -3,9 +3,10 @@ import type { MemoryItem, MemoryNeighbor, MemoryRelation, SmartMemoryClient } fr
 import type { MappingStore } from '../bridge/mapping-store';
 import type { SmartMemorySettings } from '../types';
 import { writeSmartMemoryFrontmatter } from '../bridge/frontmatter';
-import { noteMemoryId } from '../bridge/note-id';
+import { noteMemoryId, notesNaming, type NoteIdHost } from '../bridge/note-id';
 import { parseOkf, type OkfDocument } from '../bridge/okf';
 import { isPathExcluded } from '../util/exclusions';
+import { logReason } from '../util/safe-reason';
 import { readSaveReceipt, storedDespiteFailure, type SavedItem } from './save-receipt';
 
 export type IngestEvent =
@@ -91,6 +92,10 @@ export class IngestService {
 	private isLive: () => boolean;
 	/** Notes that are being saved now. */
 	private saving = 0;
+	/** False when the list of notes could not be written to disk. */
+	private stored: Promise<boolean> = Promise.resolve(true);
+	/** Older items are removed only while nothing is saved: Lite may answer a save with one of them. */
+	private removing: Promise<void> = Promise.resolve();
 	public get inProgress(): number {
 		return this.saving;
 	}
@@ -130,14 +135,20 @@ export class IngestService {
 	}
 
 	private notifyMappingsChanged(): void {
-		// Fire-and-forget — persistence errors should not break ingest. The
-		// host's `serializedSave` queue already swallows its own write
-		// failures so they don't cascade.
-		void Promise.resolve(this.onMappingsChanged?.()).catch(() => {});
+		// Not awaited: a list that cannot be written should not break ingest.
+		// Only the removal of an older item waits for it.
+		this.stored = Promise.resolve(this.onMappingsChanged?.()).then(() => true, () => {
+			console.warn('[smartmemory] the list of notes could not be written');
+			return false;
+		});
+	}
+
+	private get host(): NoteIdHost {
+		return { app: this.app, mappingStore: this.store, settings: this.settings };
 	}
 
 	private knownId(file: TFile): string | null {
-		return noteMemoryId({ app: this.app, mappingStore: this.store, settings: this.settings }, file);
+		return noteMemoryId(this.host, file);
 	}
 
 	/** The server item for `id`, or null when it is gone (404, or a 200 naming no item). Other failures rethrow so the caller can retry. */
@@ -149,6 +160,82 @@ export class IngestService {
 			if (isNotFound(err)) return null;
 			throw err;
 		}
+	}
+
+	/** True only when the server says so. When it cannot be asked, the edit is saved. */
+	private async isGone(id: string): Promise<boolean> {
+		try {
+			return await this.remoteItem(id) === null;
+		} catch (err) {
+			console.warn(`[smartmemory] could not look at the item of an edited note: ${logReason(err)}`);
+			return false;
+		}
+	}
+
+	/** Saves the text of a note. Null when it may no longer be sent. */
+	private async saveNote(content: string, file: TFile, okf: OkfDocument | null): Promise<SavedItem | null> {
+		const stop = () => !this.isLive() || isPathExcluded(file.path, this.settings, 'ingest-file');
+		await this.removing;
+		if (stop()) return null;
+		if (this.settings.mode !== 'lite') return this.saveContent(content, file.path, okf);
+
+		// Lite does not know the path of a note, so a text it stored without us
+		// hearing of it would stay beside the next one. The text is kept until it
+		// is answered. Sent again, Lite names the item it already has for it.
+		const lost = this.store.getUnanswered(file.path);
+		if (lost !== undefined && lost !== content) {
+			try {
+				this.store.replace((await this.saveContent(lost, file.path, null)).itemId);
+			} catch (err) {
+				if (!isRefused(err)) throw err;
+			}
+		}
+		this.store.setUnanswered(file.path, content);
+		this.notifyMappingsChanged();
+		await this.stored;
+		if (stop()) return null;
+		try {
+			const saved = await this.saveContent(content, file.path, okf);
+			this.store.setUnanswered(file.path, undefined);
+			return saved;
+		} catch (err) {
+			if (isRefused(err)) {
+				this.store.setUnanswered(file.path, undefined);
+				this.notifyMappingsChanged();
+			}
+			throw err;
+		}
+	}
+
+	/** The older items of edited notes, once the list that names the newer ones is on disk. */
+	private async removeReplaced(): Promise<void> {
+		const waiting = this.store.replacedItems(true);
+		const gone = this.store.replacedItems(false);
+		if (waiting.length + gone.length === 0 || !this.isLive()) return;
+		if (!await this.stored) this.notifyMappingsChanged();
+		if (!await this.stored) {
+			console.warn('[smartmemory] older items stay until the list of notes can be written');
+			return;
+		}
+		for (const id of waiting) {
+			if (!this.isLive()) return;
+			// Another note may still have it: a copy, or one with the same text.
+			if (this.store.getFilePath(id) || notesNaming(this.host, id).some(file => !this.store.getMemoryId(file.path))) {
+				this.store.forgetReplaced(id);
+				continue;
+			}
+			try {
+				await this.client.memories.delete(id);
+			} catch (err) {
+				if (!isNotFound(err)) {
+					console.warn(`[smartmemory] an older item was not removed, the next save tries again: ${logReason(err)}`);
+					continue;
+				}
+			}
+			this.store.replacedRemoved(id);
+		}
+		for (const id of gone) if (notesNaming(this.host, id).length === 0) this.store.forgetReplaced(id);
+		this.notifyMappingsChanged();
 	}
 
 	private async saveContent(content: string, path: string, okf: OkfDocument | null): Promise<SavedItem> {
@@ -206,7 +293,7 @@ export class IngestService {
 			const existingId = this.knownId(file);
 
 			let itemId: string;
-			let saved: SavedItem | undefined;
+			let saved: SavedItem | null = null;
 			let adopted = false;
 			if (options.metadataOnly && existingId) {
 				// Metadata-only: PUT update, skip pipeline re-extraction.
@@ -229,9 +316,8 @@ export class IngestService {
 				// The note's item is gone from the server. Uploading it again is a
 				// new save of an unmatched note: only when the user asked.
 				if (!options.userInitiated) return this.unmatched(file.path, existingId);
-				this.store.handleDelete(file.path);
-				saved = await this.saveContent(content, file.path, okf);
-				itemId = saved.itemId;
+				saved = await this.saveNote(content, file, okf);
+				itemId = saved?.itemId ?? '';
 			} else if (existingId && oldHash === undefined) {
 				// Adoption (G136). The note already carries an item id (frontmatter
 				// or a restored mapping) but this device never synced it. When the
@@ -247,48 +333,33 @@ export class IngestService {
 					if (typeof remote.revision === 'number') saved = { itemId, revision: remote.revision };
 				} else {
 					if (!options.userInitiated) return this.unmatched(file.path, existingId);
-					this.store.handleDelete(file.path);
-					saved = await this.saveContent(content, file.path, okf);
-					itemId = saved.itemId;
+					saved = await this.saveNote(content, file, okf);
+					itemId = saved?.itemId ?? '';
 				}
 			} else {
-				// First time OR content changed.
-				//
-				// An edit of a note whose item is on the server replaces that item:
-				// delete it, then save the new content. The server-side source-path
-				// dedupe (CORE-INGEST-DEDUPE-1, COMPLETE 2026-06-08) is scoped to
-				// `import:*` and `code:index` origins, so this client-side
-				// delete-then-save stays for the Obsidian origin (unverified for
-				// the 2.0 receipt path, no live producer yet).
-				let unmatchedId: string | null = null;
-				if (existingId) {
-					try {
-						await this.client.memories.delete(existingId);
-					} catch (err) {
-						// 404 = the item is already gone: this note no longer matches a
-						// server item. Other errors: log and proceed, orphaning is
-						// preferable to refusing to save the user's edited content.
-						if (isNotFound(err)) {
-							unmatchedId = existingId;
-						} else {
-							console.warn('[smartmemory] pre-ingest delete failed', existingId, err);
-						}
-					}
-					if (unmatchedId && !options.userInitiated) return this.unmatched(file.path, unmatchedId);
-					this.store.handleDelete(file.path);
+				// First time OR content changed. The new text is saved first. The
+				// hosted service finds the item by the path and changes it in place.
+				// Lite answers with a new one, and the older one goes when the new
+				// one is on record (removeReplaced).
+				if (existingId && !options.userInitiated && await this.isGone(existingId)) {
+					return this.unmatched(file.path, existingId);
 				}
 				if (excluded()) return { itemId: '', skipped: 'excluded' };
-				saved = await this.saveContent(content, file.path, okf);
-				itemId = saved.itemId;
+				saved = await this.saveNote(content, file, okf);
+				itemId = saved?.itemId ?? '';
 			}
+			if (!itemId) return { itemId: '', skipped: this.isLive() ? 'excluded' : 'stopped' };
 
-			if (excluded()) return { itemId: '', skipped: 'excluded' };
+			for (const older of [existingId, this.store.getMemoryId(file.path)]) {
+				if (older && older !== itemId) this.store.replace(older);
+			}
 			this.store.set(file.path, itemId);
 			this.store.setContentHash(file.path, newHash);
 			if (saved) this.store.setRevision(file.path, saved.revision);
 			this.notifyMappingsChanged();
 			// The note is saved in the old workspace, and only its list knows it.
 			if (!this.isLive()) return { itemId, skipped: 'stopped' };
+			if (excluded()) return { itemId: '', skipped: 'excluded' };
 
 			// Mark before writing so the modify event fired by our own write
 			// is suppressed at the vault-events layer.
@@ -328,7 +399,11 @@ export class IngestService {
 			this.emit({ type: 'ingest-error', path: file.path, error: message, thrown: true });
 			throw err;
 		} finally {
-			this.saving--;
+			if (--this.saving === 0) {
+				this.removing = this.removing.then(() => this.removeReplaced()).catch(() => {
+					console.warn('[smartmemory] older items were not removed, the next save tries again');
+				});
+			}
 		}
 	}
 
@@ -540,6 +615,12 @@ function stripLeadingFrontmatter(raw: string): string {
 
 function isNotFound(err: unknown): boolean {
 	return (err as { status?: number } | null)?.status === 404;
+}
+
+/** The server did not take it. After any other failure it may have it. */
+function isRefused(err: unknown): boolean {
+	const status = (err as { status?: number } | null)?.status;
+	return typeof status === 'number' && status >= 400 && status < 500;
 }
 
 function sleep(ms: number): Promise<void> {

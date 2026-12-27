@@ -112,6 +112,10 @@ export interface VaultMappings {
 	revisions?: Record<string, number>;
 	/** item id -> last path of a note the user deleted (absent in older saved data). */
 	deleted?: Record<string, string>;
+	/** item id -> true while an older item of an edited note waits for its removal, false once it is removed. */
+	replaced?: Record<string, boolean>;
+	/** file path -> text sent to Lite whose answer never came. */
+	unanswered?: Record<string, string>;
 	lastSyncTimestamp: string;
 }
 

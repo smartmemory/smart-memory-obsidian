@@ -16,6 +16,10 @@ export class MappingStore {
 	private revisions: Record<string, number>;
 	/** Memories whose note the user deleted, with the path it had. */
 	private deleted: Record<string, string>;
+	/** Older items of edited notes: true while one waits for its removal, false when only a header still names it. */
+	private replaced: Record<string, boolean>;
+	/** Texts that were sent and never answered, by the path of their note. */
+	private unanswered: Record<string, string>;
 
 	constructor(initial: VaultMappings) {
 		this.fileToMemory = { ...initial.fileToMemory };
@@ -24,6 +28,8 @@ export class MappingStore {
 		this.contentHashes = { ...initial.contentHashes };
 		this.revisions = { ...(initial.revisions ?? {}) };
 		this.deleted = { ...(initial.deleted ?? {}) };
+		this.replaced = { ...(initial.replaced ?? {}) };
+		this.unanswered = { ...(initial.unanswered ?? {}) };
 	}
 
 	set(filePath: string, itemId: string): void {
@@ -41,6 +47,38 @@ export class MappingStore {
 		this.fileToMemory[filePath] = itemId;
 		this.memoryToFile[itemId] = filePath;
 		delete this.deleted[itemId];
+		delete this.replaced[itemId];
+	}
+
+	/** The note got a newer item. This one is removed when the newer one is safe. */
+	replace(itemId: string): void {
+		this.replaced[itemId] = true;
+	}
+
+	isReplaced(itemId: string): boolean {
+		return itemId in this.replaced && !this.memoryToFile[itemId];
+	}
+
+	/** The older items: those that wait for their removal, or those that are gone. */
+	replacedItems(waiting: boolean): string[] {
+		return Object.keys(this.replaced).filter(id => this.replaced[id] === waiting);
+	}
+
+	replacedRemoved(itemId: string): void {
+		this.replaced[itemId] = false;
+	}
+
+	forgetReplaced(itemId: string): void {
+		delete this.replaced[itemId];
+	}
+
+	setUnanswered(filePath: string, text: string | undefined): void {
+		if (text === undefined) delete this.unanswered[filePath];
+		else this.unanswered[filePath] = text;
+	}
+
+	getUnanswered(filePath: string): string | undefined {
+		return this.unanswered[filePath];
 	}
 
 	/** The user deleted the note. Its memory stays on the server and must not become a new note. */
@@ -64,6 +102,11 @@ export class MappingStore {
 	}
 
 	handleRename(oldPath: string, newPath: string): void {
+		const text = this.unanswered[oldPath];
+		if (text !== undefined) {
+			delete this.unanswered[oldPath];
+			this.unanswered[newPath] = text;
+		}
 		const itemId = this.fileToMemory[oldPath];
 		if (!itemId) return;
 
@@ -105,6 +148,7 @@ export class MappingStore {
 		delete this.fileToMemory[filePath];
 		delete this.contentHashes[filePath];
 		delete this.revisions[filePath];
+		delete this.unanswered[filePath];
 
 		// Drop entity → file mappings that pointed at the deleted note.
 		for (const [entity, path] of Object.entries(this.entityToFile)) {
@@ -158,7 +202,7 @@ export class MappingStore {
 	}
 
 	isEmpty(): boolean {
-		return Object.keys(this.fileToMemory).length === 0 && Object.keys(this.deleted).length === 0;
+		return [this.fileToMemory, this.deleted, this.replaced, this.unanswered].every(list => Object.keys(list).length === 0);
 	}
 
 	/** Takes over the notes of `other` that have no memory here. */
@@ -173,6 +217,10 @@ export class MappingStore {
 		for (const [itemId, path] of Object.entries(other.deleted)) {
 			if (!this.memoryToFile[itemId]) this.deleted[itemId] = path;
 		}
+		for (const [itemId, waiting] of Object.entries(other.replaced)) {
+			if (!this.memoryToFile[itemId]) this.replaced[itemId] = waiting;
+		}
+		this.unanswered = { ...other.unanswered, ...this.unanswered };
 	}
 
 	toJSON(): VaultMappings {
@@ -183,6 +231,8 @@ export class MappingStore {
 			contentHashes: { ...this.contentHashes },
 			revisions: { ...this.revisions },
 			deleted: { ...this.deleted },
+			replaced: { ...this.replaced },
+			unanswered: { ...this.unanswered },
 			lastSyncTimestamp: new Date().toISOString(),
 		};
 	}

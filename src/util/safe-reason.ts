@@ -36,7 +36,24 @@ export function safeText(text: string): string {
 	return letters.length > LONGEST ? `${letters.slice(0, LONGEST).join('').replace(/\s+$/, '')}...` : letters.join('');
 }
 
-/** The reason of a failure for a notice or a panel. The whole error belongs in the console. */
+/**
+ * Why something failed, for the console: fixed words, never those of the error.
+ * They can hold the text of a note or the address of a server.
+ */
+export function logReason(err: unknown): string {
+	const { status, message } = (err ?? {}) as { status?: unknown; message?: unknown };
+	if (typeof status === 'number') {
+		if (status === 401) return 'the API key was not accepted (401)';
+		if (status === 403) return 'refused (403)';
+		if (status === 404) return 'not found (404)';
+		if (status === 429) return 'too many requests (429)';
+		return status >= 500 ? `the server failed (${status})` : `not accepted (${status})`;
+	}
+	if (typeof message === 'string' && /^Network request failed/.test(message)) return 'no answer from the server';
+	return 'unexpected error';
+}
+
+/** The reason of a failure for a notice or a panel. */
 export function safeReason(err: unknown): string {
 	const message = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
 	if (/^Network request failed/.test(message)) return 'The server could not be reached. Check your connection and the API URL in settings.';

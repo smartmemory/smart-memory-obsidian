@@ -7,6 +7,7 @@ All notable changes to the SmartMemory Obsidian plugin are documented here. Form
 Fixes found while preparing the plugin's film (OBSIDIAN-DEMO-FILM-1).
 
 ### Fixed
+- **An edit never puts the old memory at risk.** The plugin deleted the memory of a note before it saved the new text, so a save that failed in between lost it. Now the new text is saved first, and an older copy is removed only when the new one is on record. If the server cannot be reached, the plugin stops or Obsidian is closed on the way, the next save finishes the work and no second copy stays.
 - **"Insert link" no longer replaces the text you selected.** In Recall and in the inline suggestions the link goes after the selected text, which stays and stays selected. One undo takes the link out again.
 - **"Insert link" writes only where you asked for it.** When the note, its text, the cursor or the view changed in the meantime, when several places are selected, when the cursor is in code or in a link, or when the linked note is gone, nothing is written and a notice says why.
 - **Auto-link never proposes a link inside code, links, quoted or indented code, HTML, comments, formulas, tags, addresses or headings.** It reads the note with a real Markdown parser now. When it is not sure, it proposes nothing. A name with a combining accent is matched whole.

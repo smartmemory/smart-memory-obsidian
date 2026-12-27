@@ -39,7 +39,7 @@ function createApp(frontmatters: Record<string, any> = {}) {
 			}),
 		},
 		metadataCache: { getFileCache: vi.fn((file: any) => ({ frontmatter: frontmatters[file.path] ?? {} })) },
-		vault: { read: vi.fn(async (file: any) => file._content ?? '') },
+		vault: { read: vi.fn(async (file: any) => file._content ?? ''), getMarkdownFiles: vi.fn((): any[] => []) },
 		_frontmatters: frontmatters,
 	};
 }
@@ -157,24 +157,25 @@ describe('IngestService adopts by receipt item id (G136)', () => {
 		expect(client.memories.ingest).toHaveBeenCalledTimes(1);
 	});
 
-	it('an edit of a matched note replaces it (delete then one save) and stores the new revision', async () => {
+	it('an edit of a matched note is saved first, then the older item goes, and the new revision is stored', async () => {
 		make();
 		const file = { path: 'a.md', _content: 'v1' };
 		await service.ingestFile(file as any, { skipEnrichment: true });
 		client.memories.ingest.mockResolvedValueOnce(receipt('mem_new2', 2, 'run_2'));
 		(file as any)._content = 'v2';
 		const out = await service.ingestFile(file as any, { skipEnrichment: true });
-		expect(client.memories.delete).toHaveBeenCalledWith('mem_new');
+		await vi.waitFor(() => expect(client.memories.delete).toHaveBeenCalledWith('mem_new'));
+		expect(client.memories.ingest.mock.invocationCallOrder[1]).toBeLessThan(client.memories.delete.mock.invocationCallOrder[0]);
 		expect(out.itemId).toBe('mem_new2');
 		expect(store.getRevision('a.md')).toBe(2);
 	});
 
-	it('an edit whose old item is gone (delete 404), automatic: uploads nothing', async () => {
+	it('an edit whose old item is gone (404), automatic: uploads nothing', async () => {
 		make();
 		const file = { path: 'a.md', _content: 'v1' };
 		await service.ingestFile(file as any, { skipEnrichment: true });
 		client.memories.ingest.mockClear();
-		client.memories.delete.mockRejectedValueOnce(notFound());
+		client.memories.get.mockRejectedValueOnce(notFound());
 		(file as any)._content = 'v2';
 		const out = await service.ingestFile(file as any, { skipEnrichment: true });
 		expect(out).toEqual({ itemId: '', skipped: 'unmatched' });
