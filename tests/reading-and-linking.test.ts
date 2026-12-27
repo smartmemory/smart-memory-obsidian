@@ -1,40 +1,27 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { TFile } from 'obsidian';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Notice, TFile } from 'obsidian';
+import { registerSearchCommands } from '../src/commands/search';
 import { ContradictionBanner } from '../src/enrichers/contradiction';
 import { InlineSuggestions } from '../src/enrichers/suggestions';
 import { SearchService } from '../src/services/search';
-import { insertLink, noteLink } from '../src/util/note-link';
+import { insertAtSpot, insertLink, openSpot } from '../src/util/insert-link';
+import { newNoteLink, noteLink, titleAsName } from '../src/util/note-link';
 import { AutolinkModal } from '../src/views/autolink-modal';
 import { DecisionsPanel } from '../src/views/decisions-panel';
 import { EntityView } from '../src/views/entity-view';
 import { RecallModal } from '../src/views/recall-modal';
 import { SearchView } from '../src/views/search-view';
 import { exclusionVault } from './helpers/exclusion-vault';
+import { textEditor as editorOver } from './helpers/text-editor';
 
 const settle = () => new Promise(r => setTimeout(r, 0));
 const texts = (root: HTMLElement, selector: string) => [...root.querySelectorAll(selector)].map(e => e.textContent);
 
-/** The parts of Obsidian's editor that inserting a link uses, over a plain string. */
 function textEditor(text: string, from: number, to = from) {
-	const editor = {
-		text, from, to, edits: 0,
-		getValue: () => editor.text,
-		somethingSelected: () => editor.from !== editor.to,
-		getSelection: () => editor.text.slice(editor.from, editor.to),
-		getCursor: () => editor.from,
-		listSelections: () => [{ anchor: editor.from, head: editor.to }],
-		setSelections: ([s]: any[]) => { editor.from = s.anchor; editor.to = s.head; },
-		posToOffset: (p: number) => p,
-		offsetToPos: (o: number) => Math.min(o, editor.text.length),
-		getRange: (a: number, b: number) => editor.text.slice(a, b),
-		replaceSelection: (s: string) => editor.replaceRange(s, editor.from, editor.to),
-		replaceRange: (s: string, a: number, b = a) => {
-			editor.edits++;
-			editor.text = editor.text.slice(0, a) + s + editor.text.slice(b);
-			editor.from = editor.to = a + s.length;
-		},
-	};
-	return editor;
+	const note = { text };
+	return Object.assign(editorOver(() => note.text, t => { note.text = t; }, from, to), { note });
 }
 
 describe('insertLink', () => {
@@ -46,17 +33,39 @@ describe('insertLink', () => {
 		['nothing, the cursor', 'One.', 4, 4, 'One.[[N]]'],
 	])('takes nothing away, in one edit: %s', (_name, text, from, to, want) => {
 		const editor = textEditor(text, from, to);
-		insertLink(editor as any, '[[N]]');
-		expect(editor.text).toBe(want);
+		expect(insertLink(editor as any, '[[N]]')).toBeNull();
+		expect(editor.note.text).toBe(want);
 		expect(editor.edits).toBe(1);
-		if (from !== to) expect([editor.from, editor.to]).toEqual([from, to]);
+		// What was selected still is, without a line break at its end. A cursor goes after the link.
+		expect(editor.ranges).toEqual([from === to ? [from + 5, from + 5] : [from, from + text.slice(from, to).trimEnd().length]]);
+	});
+
+	it('keeps a selection made backwards', () => {
+		const editor = textEditor('One two', 3, 0);
+		insertLink(editor as any, '[[N]]');
+		expect(editor.note.text).toBe('One [[N]] two');
+		expect(editor.ranges).toEqual([[3, 0]]);
+	});
+
+	it.each([
+		['several selections', 'One two', [[0, 3], [4, 7]], /several places/],
+		['a selection and a second cursor', 'One two', [[0, 3], [7, 7]], /several places/],
+		['a cursor in code', 'Some `code` here', [[8, 8]], /cursor is in code/],
+		['a cursor in a link', 'See [[Ada|her]] here', [[11, 11]], /cursor is in code, a link/],
+	])('writes nothing and says why: %s', (_name, text, ranges, why) => {
+		const editor = textEditor(text, 0);
+		editor.ranges = ranges as Array<[number, number]>;
+		expect(insertLink(editor as any, '[[N]]')).toMatch(why);
+		expect(editor.note.text).toBe(text);
+		expect(editor.edits).toBe(0);
+		expect(editor.ranges).toEqual(ranges);
 	});
 
 	it('keeps a table row whole', () => {
 		const text = '| Who |\n| --- |\n| Ada |';
 		const editor = textEditor(text, text.indexOf('Ada'), text.indexOf('Ada') + 3);
 		insertLink(editor as any, '[[people/Ada|Ada]]');
-		expect(editor.text).toBe('| Who |\n| --- |\n| Ada [[people/Ada\\|Ada]] |');
+		expect(editor.note.text).toBe('| Who |\n| --- |\n| Ada [[people/Ada\\|Ada]] |');
 	});
 });
 
@@ -78,8 +87,15 @@ describe('noteLink', () => {
 		expect(noteLink(app('[[Ada|ada]]'), file.path, 'a.md', 'ada')).toBe('[[Ada|ada]]');
 	});
 
-	it('is still a link when the note is gone', () => {
-		expect(noteLink(app(''), 'old/Bob.md', 'a.md')).toBe('[[old/Bob]]');
+	it('is no link when the note is gone', () => {
+		expect(noteLink(app(''), 'old/Bob.md', 'a.md')).toBeNull();
+	});
+
+	it('for a note that does not exist yet follows the link setting too', () => {
+		const vault = (markdown: boolean): any => ({ vault: { getConfig: () => markdown } });
+		const name = titleAsName('Plan #2 [draft] (new)');
+		expect(newNoteLink(vault(false), name)).toBe('[[Plan -2 -draft- (new)]]');
+		expect(newNoteLink(vault(true), name)).toBe('[Plan -2 -draft- (new)](Plan%20-2%20-draft-%20%28new%29.md)');
 	});
 });
 
@@ -100,6 +116,105 @@ describe('in a vault', () => {
 		expect(texts(modal.contentEl, '.smartmemory-autolink-target')).toEqual(['[[Goal|Target]]']);
 		await (modal as any).applyAndClose();
 		expect(h.read(h.file)).toBe(h.initial.replace('Target', '[[Goal|Target]]'));
+	});
+
+	/** Recall or the inline bar with one result, Public/other.md, opened for the note with "Target" selected. */
+	async function openResults(where: 'recall' | 'inline'): Promise<() => void> {
+		h = await exclusionVault(false, 'Public/note.md');
+		h.add('Public/other.md');
+		h.add('Public/second.md');
+		h.plugin.mappingStore.set('Public/other.md', 'item-2');
+		const start = h.initial.indexOf('Target');
+		h.view.editor.ranges = [[start, start + 6]];
+		if (where === 'inline') {
+			const inline = new InlineSuggestions(h.plugin);
+			(inline as any).render([{ itemId: 'item-2', title: 'Other', snippet: '', content: 'y' }], 'query');
+			return () => h.view.containerEl.querySelector('a')!.click();
+		}
+		h.response.items = [{ item_id: 'item-2', content: 'other text' }];
+		registerSearchCommands(h.plugin);
+		const open = vi.spyOn(RecallModal.prototype, 'open').mockImplementation(() => {});
+		await h.commands.get('recall-current-note').callback();
+		const modal = open.mock.contexts[0] as RecallModal;
+		open.mockRestore();
+		await modal.onOpen();
+		return () => [...modal.contentEl.querySelectorAll('button')].find(b => b.textContent === 'Insert link')!.click();
+	}
+
+	it.each(['recall', 'inline'] as const)('Insert link in %s keeps the selected text', async where => {
+		const click = await openResults(where);
+		click();
+		expect(h.read(h.file)).toBe(h.initial.replace('Target', 'Target [[Public/other]]'));
+		expect(h.view.editor.getSelection()).toBe('Target');
+	});
+
+	const changes: Array<[string, () => void, RegExp]> = [
+		['another note is active', () => { h.app.workspace.getActiveViewOfType = () => ({ ...h.view }); }, /note or the cursor changed/],
+		['the same pane shows another note', () => h.activate(h.app.vault.getAbstractFileByPath('Public/second.md')), /note or the cursor changed/],
+		['the editor was replaced', () => { h.view.editor = { ...h.view.editor }; }, /note or the cursor changed/],
+		['the note is in reading view now', () => { h.view.getMode = () => 'preview'; }, /note or the cursor changed/],
+		['the text changed', () => writeFileSync(join(h.root, 'Public/note.md'), 'New. ' + h.initial), /note or the cursor changed/],
+		['several places are selected', () => h.view.editor.ranges.push([0, 0]), /changed|several places/],
+		['the linked note is gone', () => h.remove('Public/other.md'), /not in the vault any more/],
+	];
+	it.each(changes.map(([name]) => ['recall', name] as const).concat(changes.map(([name]) => ['inline', name] as any)))(
+		'Insert link in %s writes nothing and says why when %s', async (where, name) => {
+			const click = await openResults(where as 'recall' | 'inline');
+			const [, change, why] = changes.find(c => c[0] === name)!;
+			change();
+			const before = ['Public/note.md', 'Public/second.md'].map(p => readFileSync(join(h.root, p), 'utf8'));
+			(Notice as any).lastMessage = '';
+			click();
+			expect((Notice as any).lastMessage).toMatch(why);
+			expect(['Public/note.md', 'Public/second.md'].map(p => readFileSync(join(h.root, p), 'utf8'))).toEqual(before);
+			expect(h.writes).toBe(0);
+		});
+
+	it('Recall inserts nothing after the cursor moved, the inline bar goes with the cursor', async () => {
+		let click = await openResults('recall');
+		h.view.editor.ranges = [[h.initial.length, h.initial.length]];
+		click();
+		expect(h.writes).toBe(0);
+		await h.close();
+		click = await openResults('inline');
+		h.view.editor.ranges = [[h.initial.length - 1, h.initial.length - 1]];
+		click();
+		expect(h.read(h.file)).toBe(h.initial.replace(/\n$/, '[[Public/other]]\n'));
+	});
+
+	it('Insert link in reading view says so', async () => {
+		h = await exclusionVault(false, 'Public/note.md');
+		h.view.getMode = () => 'preview';
+		expect(insertAtSpot(h.app, openSpot(h.view), '[[N]]')).toBe(false);
+		expect((Notice as any).lastMessage).toMatch(/reading view/);
+		expect(h.writes).toBe(0);
+	});
+
+	it.each([
+		['the note is gone', () => h.remove('Goal.md'), ['[[Second|paragraph]]']],
+		['the link setting changed', () => {
+			h.app.fileManager.generateMarkdownLink = (f: TFile, _s: string, _p: string, text: string) => `[${text}](${f.path})`;
+		}, ['[Target](Goal.md)', '[paragraph](Second.md)']],
+	])('auto-link writes nothing and shows the new preview when %s', async (_name, change, shown) => {
+		h = await exclusionVault(false, 'Public/note.md');
+		h.add('Goal.md');
+		h.add('Second.md');
+		const at = (word: string, target: string) => {
+			const start = h.initial.indexOf(word);
+			return { start, end: start + word.length, matchedText: word, target, entityName: word };
+		};
+		const modal = new AutolinkModal(h.app, h.file, h.initial, [at('Target', 'Goal.md'), at('paragraph', 'Second.md')], h.plugin);
+		const closed = vi.spyOn(modal, 'close');
+		modal.onOpen();
+		change();
+		await (modal as any).applyAndClose();
+		expect(h.read(h.file)).toBe(h.initial);
+		expect((Notice as any).lastMessage).toMatch(/Nothing was written/);
+		expect(closed).not.toHaveBeenCalled();
+		expect(texts(modal.contentEl, '.smartmemory-autolink-target')).toEqual(shown);
+		await (modal as any).applyAndClose();
+		expect(closed).toHaveBeenCalled();
+		for (const link of shown) expect(h.read(h.file)).toContain(link);
 	});
 
 	it.each(['our list', 'the header'])('recall leaves the open note and its copies out, known from %s', async known => {
@@ -166,6 +281,7 @@ describe('in a vault', () => {
 	it('inline suggestions leave out a note known from its header only', async () => {
 		h = await exclusionVault(false, 'Public/note.md');
 		h.settings.workspaceId = '';
+		h.add('Public/other.md');
 		h.plugin.mappingStore.set('Public/other.md', 'item-2');
 		const inline = new InlineSuggestions(h.plugin);
 		(inline as any).render([

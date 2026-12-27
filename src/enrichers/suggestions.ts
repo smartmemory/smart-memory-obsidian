@@ -2,7 +2,8 @@ import { MarkdownView } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
 import type { SearchResult } from '../services/search';
 import { SuggestionEngine } from '../services/suggestions';
-import { insertLink, noteLink } from '../util/note-link';
+import { insertAtSpot, openSpot } from '../util/insert-link';
+import { noteLink } from '../util/note-link';
 import { noteMemoryId } from '../bridge/note-id';
 import { isPathExcluded } from '../util/exclusions';
 
@@ -53,13 +54,13 @@ export class InlineSuggestions {
 			})
 		);
 
-		// Clear widget when leaving the active leaf to avoid stale floats
-		this.plugin.registerEvent(
-			this.plugin.app.workspace.on('active-leaf-change', () => {
-				this.clearWidget();
-				this.engine?.cancel();
-			})
-		);
+		// Clear widget when leaving the active leaf, or its note, to avoid stale floats
+		const leave = () => {
+			this.clearWidget();
+			this.engine?.cancel();
+		};
+		this.plugin.registerEvent(this.plugin.app.workspace.on('active-leaf-change', leave));
+		this.plugin.registerEvent(this.plugin.app.workspace.on('file-open', leave));
 	}
 
 	updateSettings(): void {
@@ -81,7 +82,8 @@ export class InlineSuggestions {
 		if (results.length === 0) return;
 
 		const view = this.plugin.app.workspace.getActiveViewOfType(MarkdownView);
-		if (!view) return;
+		const spot = openSpot(view);
+		if (!view || !spot) return;
 
 		// Filter out the current note's own memory
 		const currentItemId = view.file ? noteMemoryId(this.plugin, view.file) : null;
@@ -106,8 +108,9 @@ export class InlineSuggestions {
 				const currentPath = this.plugin.mappingStore.getFilePath(result.itemId);
 				if (!currentPath) return;
 				if (isPathExcluded(currentPath, this.plugin.settings, 'suggestion-link-target', true)) return;
-				if (view.file && isPathExcluded(view.file.path, this.plugin.settings, 'suggestion-insert-link', true)) return;
-				insertLink(view.editor, noteLink(this.plugin.app, currentPath, view.file?.path ?? ''));
+				if (isPathExcluded(spot.path, this.plugin.settings, 'suggestion-insert-link', true)) return;
+				// The bar stays while the user works on, so the link goes to where the cursor is now.
+				insertAtSpot(this.plugin.app, { ...spot, selections: null }, noteLink(this.plugin.app, currentPath, spot.path));
 				this.clearWidget();
 			});
 		});

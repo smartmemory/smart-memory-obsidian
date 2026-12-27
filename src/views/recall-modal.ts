@@ -1,8 +1,9 @@
-import { App, Modal, MarkdownView, Notice, TFile } from 'obsidian';
+import { App, Modal, Notice, TFile } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
 import type { SearchResult } from '../services/search';
 import { RECALL_EXCLUDE_ORIGIN_PREFIXES } from '../services/search';
-import { insertLink, noteLink } from '../util/note-link';
+import { insertAtSpot, type InsertSpot } from '../util/insert-link';
+import { newNoteLink, noteLink, titleAsName } from '../util/note-link';
 import { writeSmartMemoryFrontmatter } from '../bridge/frontmatter';
 import { noteMemoryId } from '../bridge/note-id';
 import { isPathExcluded } from '../util/exclusions';
@@ -14,7 +15,11 @@ export class RecallModal extends Modal {
 	private plugin: SmartMemoryPlugin;
 	private query: string;
 
-	constructor(app: App, plugin: SmartMemoryPlugin, query: string, private sourceFile?: TFile) {
+	/** `spot` is the note and the place in it that the list was opened for. */
+	constructor(
+		app: App, plugin: SmartMemoryPlugin, query: string,
+		private sourceFile?: TFile, private spot: InsertSpot | null = null,
+	) {
 		super(app);
 		this.plugin = plugin;
 		this.query = query;
@@ -113,14 +118,14 @@ export class RecallModal extends Modal {
 
 	/**
 	 * The link for a SearchResult. If the memory was ingested
-	 * from this vault, link to the actual file. Otherwise fall back to the
-	 * memory's title — Obsidian renders that as an unresolved link the user
-	 * can later create. Either way, "Insert link" never silently fails.
+	 * from this vault, link to the actual file, or null when that file is gone.
+	 * A memory that never had a note gets a link with its title, which Obsidian
+	 * shows as a note the user can create.
 	 */
-	private linkTo(result: SearchResult, sourcePath: string): string {
+	private linkTo(result: SearchResult, sourcePath: string): string | null {
 		const filePath = this.plugin.mappingStore.getFilePath(result.itemId);
 		if (filePath) return noteLink(this.app, filePath, sourcePath);
-		return `[[${(result.title || 'untitled').replace(/[[\]|]/g, '')}]]`;
+		return newNoteLink(this.app, titleAsName(result.title));
 	}
 
 	private targetExcluded(result: SearchResult, notify = false): boolean {
@@ -133,14 +138,9 @@ export class RecallModal extends Modal {
 	}
 
 	private insertLink(result: SearchResult): void {
-		const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-		if (!view) {
-			new Notice('SmartMemory: open a note first to insert links');
-			return;
-		}
-		if (view.file && isPathExcluded(view.file.path, this.plugin.settings, 'recall-insert-link', true)) return;
+		if (this.spot && isPathExcluded(this.spot.path, this.plugin.settings, 'recall-insert-link', true)) return;
 		if (this.targetExcluded(result, true)) return;
-		insertLink(view.editor, this.linkTo(result, view.file?.path ?? ''));
+		insertAtSpot(this.app, this.spot, this.linkTo(result, this.spot?.path ?? ''));
 	}
 
 	private async openResult(result: SearchResult): Promise<void> {
@@ -158,7 +158,7 @@ export class RecallModal extends Modal {
 	}
 
 	private async createNoteFromResult(result: SearchResult): Promise<void> {
-		const safeTitle = (result.title || 'Recalled memory').replace(/[\\/:*?"<>|]/g, '-');
+		const safeTitle = titleAsName(result.title);
 		const basePath = `SmartMemory Imports/${safeTitle}.md`;
 		// Avoid clobbering an existing file: append a counter if needed.
 		let path = basePath;

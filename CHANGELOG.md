@@ -8,6 +8,9 @@ Fixes found while preparing the plugin's film (OBSIDIAN-DEMO-FILM-1).
 
 ### Fixed
 - **"Insert link" no longer replaces the text you selected.** In Recall and in the inline suggestions the link goes after the selected text, which stays and stays selected. One undo takes the link out again.
+- **"Insert link" writes only where you asked for it.** When the note, its text, the cursor or the view changed in the meantime, when several places are selected, when the cursor is in code or in a link, or when the linked note is gone, nothing is written and a notice says why.
+- **Auto-link never proposes a link inside code, links, quoted or indented code, HTML, comments, formulas, tags, addresses or headings.** It reads the note with a real Markdown parser now. When it is not sure, it proposes nothing. A name with a combining accent is matched whole.
+- **Auto-link writes exactly what the preview shows.** When a linked note is gone or your link settings changed, nothing is written and the preview is drawn again.
 - **The first click in a side panel works.** Coming from a note, the first click on a name in Entities, or on a row or button in the Decisions, Lineage and Supersessions panels, only redrew the panel. The banner about a superseded note keeps a click too.
 - **Auto-link writes `[[wikilinks]]`, as the README says,** or Markdown links if the vault is set to them. The same goes for "Insert link". The preview shows the finished link, and only the note's own text around it. Links in a table do not break the table.
 - **Auto-link leaves the frontmatter alone.** It used to add a `smartmemory.edges` list there. It also recognizes frontmatter with Windows line ends now.

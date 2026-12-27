@@ -10,7 +10,7 @@ Bring [SmartMemory](https://smartmemory.ai)'s entity extraction, knowledge graph
 - **Search & Recall:** multi-hop semantic search across your whole vault from a sidebar pane or a floating recall modal (assign it a hotkey in Settings → Hotkeys).
 - **Entity backlinks:** auto-extracted entities become clickable chips that find every note referencing the same person, project, or concept.
 - **Knowledge graph pane:** the graph of your workspace, notes and entities together, up to the node limit you set.
-- **Auto-link:** propose `[[wikilinks]]` for entity mentions, or Markdown links if your vault is set to them (Settings → Files and links). The preview shows each link as it will be written. Code blocks, frontmatter and existing links are never modified.
+- **Auto-link:** propose `[[wikilinks]]` for entity mentions, or Markdown links if your vault is set to them (Settings → Files and links). The preview shows each link as it will be written. Code, headings, HTML and existing links are never modified. When the note changed since the preview, nothing is written.
 - **Inline suggestions:** debounced "Related: [[Note A]], [[Note B]]" widget while you type (opt-in).
 - **Contradiction banner:** when a memory has been superseded server-side, you see it inline with a "View derivation history" button.
 

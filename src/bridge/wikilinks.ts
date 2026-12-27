@@ -1,15 +1,12 @@
 /**
- * Entity mention detection and wikilink insertion.
+ * Finds the names of notes in a note and puts links in their place.
  *
- * Hard rules (preserve user content):
- * - Never modify text inside fenced code blocks (```...```)
- * - Never modify text inside inline code (`...`)
- * - Never modify text inside YAML frontmatter (--- ... ---)
- * - Never modify text already inside [[wikilinks]]
- * - Never modify text inside markdown links [text](url)
- * - Never modify text inside bare URLs (http://, https://)
- * - Whole-word matches only (entity in middle of larger word doesn't match)
+ * What may be linked at all is decided in one place, bridge/markdown-text.ts.
+ * Here only whole words count (a name inside a longer word is not a match).
  */
+import { readNoteText } from './markdown-text';
+
+export { bodyStart } from './markdown-text';
 
 export interface EntityCandidate {
 	name: string;
@@ -24,85 +21,6 @@ export interface LinkProposal {
 	end: number;
 }
 
-export interface OkfTypedEdge {
-	type: 'LINKS_TO';
-	target: string;
-}
-
-/** Where the note's own text starts: after the YAML header, 0 when there is none. */
-export function bodyStart(text: string): number {
-	return text.match(/^---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/)?.[0].length ?? 0;
-}
-
-/**
- * Compute regions of `text` that must NOT receive link insertions.
- * Returns sorted, non-overlapping [start, end) ranges.
- */
-function findExcludedRegions(text: string): Array<[number, number]> {
-	const regions: Array<[number, number]> = [];
-
-	// YAML frontmatter at start of document: --- ... ---
-	const body = bodyStart(text);
-	if (body > 0) regions.push([0, body]);
-
-	// Fenced code blocks (```...``` or ~~~...~~~)
-	const fenceRe = /(^|\n)(```|~~~)[\s\S]*?\n\2/g;
-	let match: RegExpExecArray | null;
-	while ((match = fenceRe.exec(text)) !== null) {
-		regions.push([match.index, match.index + match[0].length]);
-	}
-
-	// Inline code: `...` (single backtick spans, not crossing newlines)
-	const inlineRe = /`[^`\n]+`/g;
-	while ((match = inlineRe.exec(text)) !== null) {
-		regions.push([match.index, match.index + match[0].length]);
-	}
-
-	// Existing [[wikilinks]]
-	const wikilinkRe = /\[\[[^\]]+\]\]/g;
-	while ((match = wikilinkRe.exec(text)) !== null) {
-		regions.push([match.index, match.index + match[0].length]);
-	}
-
-	// Markdown links [text](url)
-	const mdLinkRe = /\[[^\]]+\]\([^)]+\)/g;
-	while ((match = mdLinkRe.exec(text)) !== null) {
-		regions.push([match.index, match.index + match[0].length]);
-	}
-
-	// Bare URLs (http://..., https://...)
-	const urlRe = /https?:\/\/\S+/g;
-	while ((match = urlRe.exec(text)) !== null) {
-		regions.push([match.index, match.index + match[0].length]);
-	}
-
-	regions.sort((a, b) => a[0] - b[0]);
-	return mergeRegions(regions);
-}
-
-function mergeRegions(regions: Array<[number, number]>): Array<[number, number]> {
-	if (regions.length === 0) return regions;
-	const merged: Array<[number, number]> = [regions[0]];
-	for (let i = 1; i < regions.length; i++) {
-		const last = merged[merged.length - 1];
-		const cur = regions[i];
-		if (cur[0] <= last[1]) {
-			last[1] = Math.max(last[1], cur[1]);
-		} else {
-			merged.push(cur);
-		}
-	}
-	return merged;
-}
-
-function isInExcludedRegion(pos: number, regions: Array<[number, number]>): boolean {
-	for (const [start, end] of regions) {
-		if (pos >= start && pos < end) return true;
-		if (start > pos) return false; // sorted — early exit
-	}
-	return false;
-}
-
 function escapeRegex(s: string): string {
 	return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -110,7 +28,7 @@ function escapeRegex(s: string): string {
 /** True when the character just before `pos` belongs to a word. */
 function startsInsideWord(text: string, pos: number): boolean {
 	const before = Array.from(text.slice(Math.max(0, pos - 2), pos)).pop();
-	return before !== undefined && /[\p{L}\p{N}_]/u.test(before);
+	return before !== undefined && /[\p{L}\p{N}\p{M}_]/u.test(before);
 }
 
 export function findEntityMentions(
@@ -119,7 +37,7 @@ export function findEntityMentions(
 ): LinkProposal[] {
 	if (!text || candidates.length === 0) return [];
 
-	const excluded = findExcludedRegions(text);
+	const note = readNoteText(text);
 	const proposals: LinkProposal[] = [];
 
 	for (const candidate of candidates) {
@@ -127,7 +45,7 @@ export function findEntityMentions(
 		// \b doesn't work well with non-ASCII, so word boundaries are checked by
 		// hand: after the name in the pattern, before it in startsInsideWord (a
 		// lookbehind would break the plugin on iOS before 16.4).
-		const re = new RegExp(`${escapeRegex(candidate.name)}(?![\\p{L}\\p{N}_])`, 'giu');
+		const re = new RegExp(`${escapeRegex(candidate.name)}(?![\\p{L}\\p{N}\\p{M}_])`, 'giu');
 		let match: RegExpExecArray | null;
 		while ((match = re.exec(text)) !== null) {
 			if (startsInsideWord(text, match.index)) {
@@ -135,7 +53,7 @@ export function findEntityMentions(
 				re.lastIndex = match.index + (text.codePointAt(match.index)! > 0xffff ? 2 : 1);
 				continue;
 			}
-			if (isInExcludedRegion(match.index, excluded)) continue;
+			if (!note.isText(match.index, match.index + match[0].length)) continue;
 			proposals.push({
 				entityName: candidate.name,
 				matchedText: match[0],
@@ -172,23 +90,9 @@ function deconflict(sorted: LinkProposal[]): LinkProposal[] {
 	return out;
 }
 
-const TABLE_DELIMITER = /^[ \t>]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t\r]*$/;
-
-/** True when `pos` is in a row of a Markdown table, where a plain | starts the next cell. */
-function isInTable(text: string, pos: number): boolean {
-	const lines = text.split('\n');
-	const row = text.slice(0, pos).split('\n').length - 1;
-	const isDelimiter = (line: string | undefined): boolean => !!line?.includes('|') && TABLE_DELIMITER.test(line);
-	if (isDelimiter(lines[row + 1])) return true;
-	for (let i = row; i >= 0 && lines[i].trim() !== ''; i--) {
-		if (isDelimiter(lines[i])) return true;
-	}
-	return false;
-}
-
 /** The link as it has to stand at `pos`: in a table the | of a wikilink is escaped. */
 export function linkInPlace(text: string, pos: number, link: string): string {
-	return link.includes('|') && isInTable(text, pos) ? link.replace(/\|/g, '\\|') : link;
+	return link.includes('|') && readNoteText(text).inTable(pos) ? link.replace(/\|/g, '\\|') : link;
 }
 
 /**

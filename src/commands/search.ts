@@ -7,6 +7,7 @@ import { SUPERSESSIONS_PANEL_TYPE } from '../views/supersessions-panel';
 import { DECISIONS_PANEL_TYPE } from '../views/decisions-panel';
 import { RecallModal } from '../views/recall-modal';
 import { isPathExcluded } from '../util/exclusions';
+import { openSpot } from '../util/insert-link';
 
 async function openInRightSidebar(plugin: SmartMemoryPlugin, viewType: string): Promise<void> {
 	const { workspace } = plugin.app;
@@ -64,6 +65,7 @@ export function registerSearchCommands(plugin: SmartMemoryPlugin): void {
 			// null when focus is in a plugin sidebar, which made the hotkey
 			// feel broken whenever the user had just clicked a sidebar.
 			const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
+			const spot = openSpot(view);
 			let source = view?.file ?? plugin.app.workspace.getActiveFile();
 			let query = view?.editor.getSelection() ?? '';
 			if (!query) {
@@ -86,7 +88,7 @@ export function registerSearchCommands(plugin: SmartMemoryPlugin): void {
 				return;
 			}
 			if (source && isPathExcluded(source.path, plugin.settings, 'recall-query', true)) return;
-			new RecallModal(plugin.app, plugin, query, source ?? undefined).open();
+			new RecallModal(plugin.app, plugin, query, source ?? undefined, spot).open();
 		},
 	});
 }

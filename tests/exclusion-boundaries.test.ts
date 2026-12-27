@@ -104,7 +104,7 @@ const pendingPaths: Array<{ name: string; sent: number; run: (h: Vault) => Promi
 	} },
 	{ name: 'recall fallback file differs from editor', sent: 0, run: async h => {
 		// An editor can remain visible while workspace focus tracks another file.
-		h.view.file = { path: 'Public/other.md' };
+		h.view.file = h.add('Public/other.md');
 		h.settings.excludeFolders = ['Private/'];
 		registerSearchCommands(h.plugin);
 		await h.commands.get('recall-current-note').callback();
@@ -127,6 +127,8 @@ const pendingPaths: Array<{ name: string; sent: number; run: (h: Vault) => Promi
 			h.settings.excludeFolders = ['Private/'];
 			return text;
 		};
+		h.add('Target.md');
+		preview.onOpen();
 		await (preview as any).applyAndClose();
 	} },
 ];

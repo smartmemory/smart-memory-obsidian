@@ -12,6 +12,7 @@ import { SearchService } from '../../src/services/search';
 import { ContradictionService } from '../../src/services/contradiction';
 import { PerIdCache } from '../../src/services/per-id-cache';
 import { DEFAULT_SETTINGS } from '../../src/types';
+import { textEditor } from './text-editor';
 
 /** Host adapter only: notes live on disk and the real SDK uses loopback HTTP.
  * No real Obsidian runtime is available in Vitest. Never contact a live API. */
@@ -77,16 +78,19 @@ export async function exclusionVault(excluded: boolean, path = 'Private/note.md'
 	const commands = new Map<string, any>();
 	const view: any = Object.assign(new MarkdownView(), {
 		file, containerEl: document.createElement('div'),
-		editor: {
-			getSelection: () => '', somethingSelected: () => false, posToOffset: () => 0, getValue: () => read(file), getCursor: () => ({ line: 4, ch: 0 }),
-			replaceSelection: (text: string) => { writes++; put(file.path, read(file) + text); },
-		},
+		getMode: () => 'source',
 	});
+	view.editor = textEditor(() => read(view.file), text => { writes++; put(view.file.path, text); }, initial.length);
 	view.leaf = { view };
 	let activeFile = file;
+	/** Calls everyone who listens, in order, as Obsidian does. */
+	const listen = (event: string, callback: any) => {
+		const others = handlers.get(event);
+		handlers.set(event, others ? (...args) => { others(...args); return callback(...args); } : callback);
+	};
 	const app: any = {
 		vault: {
-			on: (event: string, callback: any) => { handlers.set(event, callback); },
+			on: listen,
 			read: async (f: TFile) => read(f), getMarkdownFiles: () => files,
 			modify: async (f: TFile, text: string) => { writes++; put(f.path, text); },
 			process: async (f: TFile, fn: (data: string) => string) => {
@@ -95,7 +99,7 @@ export async function exclusionVault(excluded: boolean, path = 'Private/note.md'
 				if (after !== before) await app.vault.modify(f, after);
 				return after;
 			},
-			getAbstractFileByPath: (p: string) => files.find(f => f.path === p) || null,
+			getAbstractFileByPath: (p: string) => files.find(f => f.path === p) || null, getConfig: () => undefined,
 			createFolder: async (p: string) => { mkdirSync(diskPath(p), { recursive: true }); },
 			create: async (p: string, text: string) => {
 				writes++; put(p, text);
@@ -114,7 +118,7 @@ export async function exclusionVault(excluded: boolean, path = 'Private/note.md'
 			put(f.path, `---\n${dump(fm)}---\n${read(f).replace(/^---\n[\s\S]*?\n---\n/, '')}`);
 		} },
 		workspace: {
-			on: (event: string, callback: any) => { handlers.set(event, callback); },
+			on: listen,
 			getActiveFile: () => activeFile, getActiveViewOfType: () => view,
 			iterateAllLeaves: (fn: any) => fn(view.leaf), getLeaf: () => ({ openFile: async () => {} }),
 		},
@@ -144,6 +148,14 @@ export async function exclusionVault(excluded: boolean, path = 'Private/note.md'
 		plugin, service, app, file, view, settings, requests, commands, handlers, read, root, response,
 		get apiCalls() { return apiCalls; }, get writes() { return writes; }, initial,
 		map: () => plugin.mappingStore.set(file.path, 'item-1'),
+		/** Puts another note into the vault. */
+		add: (p: string, text = 'Some text.\n') => {
+			put(p, text);
+			const added = Object.assign(new TFile(), { path: p, basename: p.split('/').pop()!.replace(/\.md$/, '') });
+			files.push(added);
+			return added;
+		},
+		remove: (p: string) => { files.splice(files.findIndex(f => f.path === p), 1); },
 		missing: () => { missing = true; },
 		onRequest: (fn: (url: string) => void) => { onRequest = fn; },
 		activate: (f: TFile) => { activeFile = f; view.file = f; },

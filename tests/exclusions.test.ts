@@ -4,6 +4,7 @@ import { hashContent } from '../src/services/ingest';
 import { VaultEvents } from '../src/services/vault-events';
 import { registerIngestCommands } from '../src/commands/ingest';
 import { registerSearchCommands } from '../src/commands/search';
+import { openSpot } from '../src/util/insert-link';
 import { registerAutolinkCommand } from '../src/commands/autolink';
 import { writeSmartMemoryFrontmatter, clearSmartMemoryFrontmatter } from '../src/bridge/frontmatter';
 import { InlineSuggestions } from '../src/enrichers/suggestions';
@@ -98,16 +99,19 @@ const paths: Array<{ name: string; api: boolean; rewrite: boolean; run: (h: Vaul
 			start: h.initial.indexOf('Target'), end: h.initial.indexOf('Target') + 6,
 			matchedText: 'Target', target: 'Target.md', entityName: 'Target',
 		}] as any, h.plugin), h);
+		h.add('Target.md');
+		preview.onOpen();
 		await (preview as any).applyAndClose();
 	} },
 	{ name: 'recall-insert-link', api: false, rewrite: true, run: async h => {
-		await (modal(new RecallModal(h.app, h.plugin, 'query'), h) as any).insertLink(result);
+		await (modal(new RecallModal(h.app, h.plugin, 'query', h.file, openSpot(h.view)), h) as any).insertLink(result);
 	} },
 	{ name: 'recall-import-note', api: false, rewrite: true, run: async h => {
 		if (h.settings.excludeFolders.length) h.settings.excludeFolders.push('SmartMemory Imports/');
 		await (modal(new RecallModal(h.app, h.plugin, 'query'), h) as any).createNoteFromResult(result);
 	} },
 	{ name: 'suggestion-insert-link', api: false, rewrite: true, run: async h => {
+		h.add('Public/target.md');
 		h.plugin.mappingStore.set('Public/target.md', 'item-2');
 		const inline = new InlineSuggestions(h.plugin);
 		(inline as any).render([result], 'query');

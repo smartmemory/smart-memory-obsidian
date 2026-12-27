@@ -9,7 +9,9 @@ export class AutolinkModal extends Modal {
 	private file: TFile;
 	private originalText: string;
 	private proposals: LinkProposal[];
-	private accepted: Set<number> = new Set();
+	private accepted: Set<LinkProposal>;
+	/** The links on the screen. Only these are written. */
+	private shown = new Map<LinkProposal, string>();
 
 	constructor(app: App, file: TFile, originalText: string, proposals: LinkProposal[], private plugin: SmartMemoryPlugin) {
 		super(app);
@@ -17,13 +19,14 @@ export class AutolinkModal extends Modal {
 		this.originalText = originalText;
 		this.proposals = proposals;
 		// Default: all selected
-		for (let i = 0; i < proposals.length; i++) this.accepted.add(i);
+		this.accepted = new Set(proposals);
 	}
 
 	onOpen(): void {
 		const { contentEl } = this;
 		contentEl.empty();
 		contentEl.addClass('smartmemory-autolink-modal');
+		this.readLinks();
 
 		contentEl.createEl('h2', {
 			text: `Auto-link: ${this.proposals.length} proposed link${this.proposals.length === 1 ? '' : 's'}`,
@@ -37,13 +40,13 @@ export class AutolinkModal extends Modal {
 		}
 
 		const list = contentEl.createDiv({ cls: 'smartmemory-autolink-list' });
-		this.proposals.forEach((p, i) => this.renderProposal(list, p, i));
+		for (const p of this.proposals) this.renderProposal(list, p);
 
 		const actions = contentEl.createDiv({ cls: 'smartmemory-autolink-actions' });
 
 		const allBtn = actions.createEl('button', { text: 'Accept all' });
 		allBtn.addEventListener('click', () => {
-			this.accepted = new Set(this.proposals.map((_, i) => i));
+			this.accepted = new Set(this.proposals);
 			// applyAndClose handles its own errors; void the promise so a
 			// rejection never escapes the click handler unhandled.
 			void this.applyAndClose();
@@ -60,14 +63,24 @@ export class AutolinkModal extends Modal {
 		this.contentEl.empty();
 	}
 
-	private renderProposal(container: HTMLElement, p: LinkProposal, idx: number): void {
+	/** Reads the links as they are now. A note that is not in the vault any more is not proposed. */
+	private readLinks(): void {
+		this.shown.clear();
+		for (const p of this.proposals) {
+			const link = this.linkFor(p);
+			if (link) this.shown.set(p, link);
+		}
+		this.proposals = this.proposals.filter(p => this.shown.has(p));
+	}
+
+	private renderProposal(container: HTMLElement, p: LinkProposal): void {
 		const row = container.createDiv({ cls: 'smartmemory-autolink-row' });
 
 		const checkbox = row.createEl('input', { type: 'checkbox' });
-		checkbox.checked = true;
+		checkbox.checked = this.accepted.has(p);
 		checkbox.addEventListener('change', () => {
-			if (checkbox.checked) this.accepted.add(idx);
-			else this.accepted.delete(idx);
+			if (checkbox.checked) this.accepted.add(p);
+			else this.accepted.delete(p);
 		});
 
 		const preview = row.createDiv({ cls: 'smartmemory-autolink-preview' });
@@ -82,13 +95,14 @@ export class AutolinkModal extends Modal {
 		preview.createSpan({ cls: 'smartmemory-autolink-context', text: before });
 		preview.createSpan({ cls: 'smartmemory-autolink-match', text: p.matchedText });
 		preview.createSpan({ cls: 'smartmemory-autolink-arrow', text: ' → ' });
-		preview.createSpan({ cls: 'smartmemory-autolink-target', text: this.linkFor(p) });
+		preview.createSpan({ cls: 'smartmemory-autolink-target', text: this.shown.get(p) });
 		preview.createSpan({ cls: 'smartmemory-autolink-context', text: after });
 	}
 
 	/** What the preview shows is what is written. */
-	private linkFor(p: LinkProposal): string {
-		return linkInPlace(this.originalText, p.start, noteLink(this.app, p.target, this.file.path, p.matchedText));
+	private linkFor(p: LinkProposal): string | null {
+		const link = noteLink(this.app, p.target, this.file.path, p.matchedText);
+		return link && linkInPlace(this.originalText, p.start, link);
 	}
 
 	private async applyAndClose(): Promise<void> {
@@ -96,16 +110,17 @@ export class AutolinkModal extends Modal {
 			this.close();
 			return;
 		}
-		let accepted = this.proposals.filter((_, i) => this.accepted.has(i));
+		let accepted = this.proposals.filter(p => this.accepted.has(p));
 		if (accepted.length === 0) {
 			this.close();
 			return;
 		}
 
+		let keepOpen = false;
 		try {
 			// Vault.process reads and writes in one step, so nothing can edit the
 			// note between the check below and our write.
-			let outcome: 'written' | 'changed' | 'excluded' = 'written';
+			let outcome: 'written' | 'changed' | 'excluded' | 'outdated' = 'written';
 			await this.app.vault.process(this.file, (current) => {
 				// Offsets in `accepted` are relative to `originalText`; if the file
 				// was edited since the modal opened (auto-ingest re-enriching
@@ -121,10 +136,21 @@ export class AutolinkModal extends Modal {
 					outcome = 'excluded';
 					return current;
 				}
-				return applyLinkInsertions(current, accepted, p => this.linkFor(p));
+				// A note that is gone, or another link setting, gives another link than the preview shows.
+				if (accepted.some(p => this.linkFor(p) !== this.shown.get(p))) {
+					outcome = 'outdated';
+					return current;
+				}
+				return applyLinkInsertions(current, accepted, p => this.shown.get(p)!);
 			});
 			if ((outcome as string) === 'changed') {
 				new Notice('SmartMemory: note changed since auto-link preview. Aborted to prevent data loss.');
+				return;
+			}
+			if ((outcome as string) === 'outdated') {
+				new Notice('SmartMemory: a linked note or your link settings changed. Nothing was written. Check the new preview.');
+				keepOpen = true;
+				this.onOpen();
 				return;
 			}
 			if ((outcome as string) === 'excluded') return;
@@ -134,7 +160,7 @@ export class AutolinkModal extends Modal {
 			// Surface it rather than leaking an unhandled rejection.
 			new Notice(`SmartMemory: auto-link failed — ${err instanceof Error ? err.message : String(err)}`);
 		} finally {
-			this.close();
+			if (!keepOpen) this.close();
 		}
 	}
 }
