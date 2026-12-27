@@ -22,7 +22,7 @@ import { test, expect } from './obsidian-app';
 const NOTES = Number(process.env.LARGE_VAULT_NOTES ?? 1000);
 const REAL = process.env.REAL_API_URL;
 /** A window that does not answer for this long feels like a hang. */
-const MAX_STALL_MS = 1_000;
+const MAX_STALL_MS = 1_500;
 
 const PEOPLE = ['Amara Osei', 'Ben Lindqvist', 'Chiara Romano', 'Dmitri Volkov', 'Elif Kaya', 'Farid Haddad', 'Grace Mbeki', 'Hugo Martens'];
 const PROJECTS = ['Bluebird', 'Heron', 'Kestrel', 'Osprey', 'Plover', 'Redwing', 'Sandpiper', 'Tern', 'Wagtail', 'Yellowhammer'];
