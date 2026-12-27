@@ -1,5 +1,8 @@
 /** Why something failed, in words that may be shown on a shared or recorded screen. */
 
+/** The message of a request that was refused because its connection has ended (connection.ts). */
+export const CONNECTION_CHANGED = 'The connection changed';
+
 const LONGEST = 160;
 const LOOKED_AT = 2_000;
 const HIDDEN = '[hidden]';
@@ -42,6 +45,7 @@ export function safeText(text: string): string {
  */
 export function logReason(err: unknown): string {
 	const { status, message } = (err ?? {}) as { status?: unknown; message?: unknown };
+	if (message === CONNECTION_CHANGED) return 'the connection changed';
 	if (isGivenUp(err)) return 'no answer from the server in time';
 	// The SDK gives a request without an answer the status 0.
 	if (typeof status === 'number' && status > 0) {
@@ -62,6 +66,8 @@ function isGivenUp(err: unknown): boolean {
 
 /** The reason of a failure for a notice or a panel. */
 export function safeReason(err: unknown): string {
+	// A DOMException is not an Error everywhere, so its message is read as it is.
+	if ((err as { message?: unknown } | null)?.message === CONNECTION_CHANGED) return `${CONNECTION_CHANGED} before the server answered.`;
 	if (isGivenUp(err)) return 'The server did not answer in time. Try again in a few minutes.';
 	const message = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
 	if (/^Network request failed/.test(message)) return 'The server could not be reached. Check your connection and the API URL in settings.';

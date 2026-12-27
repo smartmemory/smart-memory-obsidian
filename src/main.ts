@@ -723,7 +723,8 @@ export default class SmartMemoryPlugin extends Plugin {
 	 * frontmatter our plugin owns.
 	 */
 	private async purgeObsidianOriginMemories(): Promise<void> {
-		const client = this.client;
+		// The list of notes cleared below must be that of the workspace the memories were in.
+		const { client, connection } = this;
 		if (!client) {
 			new Notice('SmartMemory: not connected — set API key first.');
 			return;
@@ -739,6 +740,7 @@ export default class SmartMemoryPlugin extends Plugin {
 			try {
 				items = await listPage(client, pageSize, offset);
 			} catch (err) {
+				if (!connection.live) return;
 				console.error(`[smartmemory] purge list failed: ${logReason(err)}`);
 				new Notice('SmartMemory: purge aborted — list failed (see console).');
 				return;
@@ -766,12 +768,12 @@ export default class SmartMemoryPlugin extends Plugin {
 				await client.memories.delete(id);
 				succeeded++;
 			} catch (err) {
+				if (!connection.live) return;
 				failed++;
 				console.warn(`[smartmemory] delete failed: ${logReason(err)}`);
 			}
 		}
 
-		const { connection } = this;
 		// Clear mapping store and frontmatter on every local note that had a smartmemory_id.
 		const files = this.app.vault.getMarkdownFiles();
 		const { clearSmartMemoryFrontmatter } = await import('./bridge/frontmatter');
@@ -783,6 +785,7 @@ export default class SmartMemoryPlugin extends Plugin {
 			await clearSmartMemoryFrontmatter(this.app, f, this.settings);
 		}
 		await this.saveMappings();
+		if (!connection.live) return;
 
 		new Notice(
 			`SmartMemory purge complete: deleted ${succeeded}/${toDelete.length} server memories${failed ? ` (${failed} failed)` : ''}; cleared local frontmatter.`,
@@ -805,7 +808,7 @@ export default class SmartMemoryPlugin extends Plugin {
 	 * the YAML-only file was edited or deleted).
 	 */
 	private async purgeEmptyContentMemories(): Promise<void> {
-		const client = this.client;
+		const { client, connection } = this;
 		if (!client) {
 			new Notice('SmartMemory: not connected — set API key first.');
 			return;
@@ -820,6 +823,7 @@ export default class SmartMemoryPlugin extends Plugin {
 			try {
 				items = await listPage(client, pageSize, offset);
 			} catch (err) {
+				if (!connection.live) return;
 				console.error(`[smartmemory] empty-purge list failed: ${logReason(err)}`);
 				new Notice('SmartMemory: empty-purge aborted — list failed (see console).');
 				return;
@@ -850,11 +854,13 @@ export default class SmartMemoryPlugin extends Plugin {
 				const filePath = this.mappingStore.getFilePath(id);
 				if (filePath) this.mappingStore.handleDelete(filePath);
 			} catch (err) {
+				if (!connection.live) return;
 				failed++;
 				console.warn(`[smartmemory] empty-purge delete failed: ${logReason(err)}`);
 			}
 		}
 		await this.saveMappings();
+		if (!connection.live) return;
 
 		new Notice(
 			`SmartMemory: deleted ${succeeded}/${toDelete.length} empty-content memories${failed ? ` (${failed} failed)` : ''}.`,
@@ -870,7 +876,7 @@ export default class SmartMemoryPlugin extends Plugin {
 	 * existing one (loop fixed).
 	 */
 	private async diagnoseLoop(): Promise<void> {
-		const client = this.client;
+		const { client, connection } = this;
 		if (!client) {
 			new Notice('SmartMemory: not connected.');
 			return;
@@ -898,6 +904,7 @@ export default class SmartMemoryPlugin extends Plugin {
 		} catch (err) {
 			// Paginated list can fail mid-walk (network/auth/timeout). Surface a
 			// controlled notice instead of rejecting the command callback.
+			if (!connection.live) return;
 			console.error(`[smartmemory] diagnose-loop failed: ${logReason(err)}`);
 			new Notice(`SmartMemory diagnose failed: ${safeReason(err)}`, 10000);
 			return;

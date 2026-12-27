@@ -1,5 +1,5 @@
 import type { SmartMemorySettings } from './types';
-import { logReason } from './util/safe-reason';
+import { CONNECTION_CHANGED, logReason } from './util/safe-reason';
 
 /** What makes a connection another one. Kept in memory only, because it holds the API key. */
 export function connectionIdentity(settings: SmartMemorySettings, apiKey: string): string {
@@ -43,28 +43,29 @@ export class Connection {
 
 	/**
 	 * `fetchFn` for this connection only. After the end no request starts, and
-	 * an answer that was still on its way is never handed on, so whoever waits
-	 * for it does not go on with it. The answer to a save is the one exception:
-	 * the note is on the server by then, and its id must be kept for that workspace.
+	 * an answer that was still on its way is not handed on. Both fail with an
+	 * AbortError, which the SDK does not try again. Whoever asked goes on then,
+	 * so it must look at `live` before it shows or writes anything. The answer
+	 * to a save is the one exception: the note is on the server by then, and its
+	 * id must be kept for that workspace.
 	 */
 	guard(fetchFn: typeof fetch): typeof fetch {
 		return async (input, init) => {
 			const url = input instanceof Request ? input.url : input.toString();
 			const save = init?.method === 'POST' && url.split('?')[0].endsWith('/memory/ingest');
-			if (this.ended) return unanswered();
+			if (this.ended) throw refused();
 			try {
 				const answer = await fetchFn(input, init);
 				if (this.live || save) return answer;
 			} catch (err) {
 				if (this.live || save) throw err;
 			}
-			return unanswered();
+			throw refused();
 		};
 	}
 }
 
-/** Obsidian cannot cancel a request, so the wait for it is dropped instead. */
-function unanswered(): Promise<never> {
+function refused(): Error {
 	console.warn('[smartmemory] the connection changed, a request of the old one was dropped');
-	return new Promise<never>(() => {});
+	return new DOMException(CONNECTION_CHANGED, 'AbortError');
 }

@@ -65,7 +65,9 @@ export function registerIngestCommands(plugin: SmartMemoryPlugin): void {
 			}
 
 			new Notice(`SmartMemory: ingesting ${files.length} notes...`);
+			const { connection } = plugin;
 			const result = await plugin.ingestService.ingestFolder(files);
+			if (!connection.live) return; // a notice said that it was not finished (main.ts)
 			new Notice(
 				`SmartMemory: ${result.succeeded} ingested, ${result.failed} failed, ${result.skipped} skipped (empty or excluded)`
 			);

@@ -243,3 +243,87 @@ it('a history window closes with its connection', async () => {
 	await world.change({ workspaceId: 'ws-b' });
 	expect(modal.contentEl.textContent).toBe('');
 });
+
+describe('a long command that the switch cut off does nothing in the new workspace', () => {
+	const NEW_MAP = { fileToMemory: { [NOTE]: 'item-b' }, memoryToFile: { 'item-b': NOTE }, entityToFile: {}, contentHashes: {} };
+	const lastCall = (method: string) => world.requests.filter(r => r.method === method).at(-1)!;
+	const HEADER = 'smartmemory://ws-b/item-b';
+
+	async function cutOff(run: () => Promise<void>, item: object, during: 'list' | 'delete') {
+		let ended = false;
+		const done = run().then(() => { ended = true; });
+		await settle();
+		const list = world.to('/memory/list').at(-1)!;
+		if (during === 'delete') {
+			list.answer({ items: [item, { ...item, item_id: 'item-2' }], total: 2 });
+			await settle();
+			expect(lastCall('DELETE').url).toContain('item-a');
+		}
+		const request = during === 'list' ? list : lastCall('DELETE');
+		await world.change({ workspaceId: 'ws-b' });
+		world.plugin.mappingStore.set(NOTE, 'item-b');
+		await world.app.vault.modify(world.file, `---\nresource: ${HEADER}\n---\nText\n`);
+		Notice.lastMessage = null;
+		request.answer(during === 'list' ? { items: [item], total: 1 } : {});
+		await settle();
+		expect(ended).toBe(true);
+		await done;
+	}
+
+	describe.each(['list', 'delete'] as const)('during a %s', (during) => {
+		it('the purge of all notes', async () => {
+			await cutOff(() => world.plugin.purgeObsidianOriginMemories(), { item_id: 'item-a', origin: 'import:obsidian', content: 'x' }, during);
+			expect(world.plugin.mappingStore.toJSON().fileToMemory).toEqual(NEW_MAP.fileToMemory);
+			expect(await world.app.vault.read(world.file)).toContain(HEADER);
+			expect(Notice.lastMessage).toBeNull();
+		});
+
+		it('the purge of empty memories', async () => {
+			await cutOff(() => world.plugin.purgeEmptyContentMemories(), { item_id: 'item-a', content: '' }, during);
+			expect(world.plugin.mappingStore.toJSON().fileToMemory).toEqual(NEW_MAP.fileToMemory);
+			expect(Notice.lastMessage).toBeNull();
+		});
+	});
+
+	it('the diagnosis says nothing', async () => {
+		await cutOff(() => world.plugin.diagnoseLoop(), {}, 'list');
+		expect(Notice.lastMessage).toBeNull();
+	});
+
+	it('auto-link says nothing', async () => {
+		const run = world.commands.get('autolink-current-note').callback();
+		await settle();
+		const request = world.to('/item-a').at(-1)!;
+		await world.change({ workspaceId: 'ws-b' });
+		Notice.lastMessage = null;
+		request.answer({ item_id: 'item-a', entities: [] });
+		await settle();
+		await run;
+		expect(Notice.lastMessage).toBeNull();
+	});
+
+	it('a history window that was closed stays empty', async () => {
+		const modal = new LineageModal(world.app, world.plugin, 'item-a');
+		modal.open();
+		await settle();
+		const request = world.to('/lineage').at(-1)!;
+		await world.change({ workspaceId: 'ws-b' });
+		request.answer({ lineage: [] });
+		const setText = vi.spyOn(HTMLElement.prototype as any, 'setText');
+		await settle();
+		expect(setText).not.toHaveBeenCalled();
+		setText.mockRestore();
+	});
+
+	it('a folder import does not count the notes it left as empty', async () => {
+		const run = world.commands.get('ingest-folder').callback();
+		await settle();
+		const request = lastCall('GET');
+		await world.change({ workspaceId: 'ws-b' });
+		Notice.lastMessage = null;
+		request.answer({ item_id: 'item-a' });
+		await settle();
+		await run;
+		expect(Notice.lastMessage).toBeNull();
+	});
+});

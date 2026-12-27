@@ -145,7 +145,7 @@ export class EntityView extends ItemView {
 		const section = root.createDiv({ cls: 'smartmemory-entity-cross-results' });
 		section.createEl('h4', { text: `Notes mentioning "${entity.name}"` });
 
-		const client = this.plugin.client;
+		const { client, connection } = this.plugin;
 		if (!client) {
 			section.createDiv({ text: 'Not connected.' });
 			return;
@@ -217,6 +217,7 @@ export class EntityView extends ItemView {
 				});
 			renderRows(rows);
 		} catch (err) {
+			if (!connection.live) return;
 			section.createDiv({ text: `Lookup failed: ${safeReason(err)}` });
 		}
 	}

@@ -54,6 +54,7 @@ export function registerAutolinkCommand(plugin: SmartMemoryPlugin): void {
 						.filter(e => e.name);
 				}
 			} catch (err) {
+				if (!connection.live) return;
 				console.warn(`[smartmemory] entities for auto-link failed: ${logReason(err)}`);
 				new Notice(`SmartMemory: failed to fetch entities: ${safeReason(err)}`);
 				return;

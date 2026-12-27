@@ -132,3 +132,69 @@ describe('Lite never answers /health', () => {
 		expect(v.notes.get(PATH)!.fm.resource).toBe('smartmemory://local-abc/item-2');
 	});
 });
+
+/** Holds the answer to the next request of a kind. */
+function hold(step: string) {
+	const held = { answer: () => {}, fail: () => {} };
+	instead[step] = [run => new Promise((resolve, reject) => {
+		held.answer = () => { void run().then(resolve); };
+		held.fail = () => { reject(new Error('net::ERR_CONNECTION_RESET')); };
+	})];
+	return held;
+}
+
+describe.each<Kind>(['cloud', 'lite'])('the connection ends during a save, %s mode', (kind) => {
+	beforeEach(() => {
+		world(kind);
+		vi.spyOn(Math, 'random').mockReturnValue(0.5); // the SDK waits 100 ms before its second try then
+	});
+	afterEach(() => { vi.mocked(Math.random).mockRestore(); });
+	// In Lite the new connection first sends the text that was not answered, once (saveNote). The old one sends nothing.
+	const posts = kind === 'cloud' ? ['POST one', 'POST two'] : ['POST one', 'POST one', 'POST two'];
+
+	it('and the save fails: it is not sent again, and the next one is saved after the return', async () => {
+		const request = hold('POST');
+		const first = begin('one');
+		await pass();
+		leave(true);
+		const second = begin('two');
+		request.fail();
+		await pass(5000);
+		expect([first.end, second.end]).toEqual(['stopped', 'saved']);
+		expect(sent.filter(s => s.startsWith('POST'))).toEqual(posts);
+		expect(server.texts()).toEqual(['two']);
+	});
+
+	it('while a failed save waits for its next try: the same', async () => {
+		instead.POST = [async () => json(503, { detail: 'busy' })];
+		const first = begin('one');
+		await pass();
+		expect(first.end).toBe('waiting');
+		leave(true);
+		const second = begin('two');
+		await pass(5000);
+		expect([first.end, second.end]).toEqual(['stopped', 'saved']);
+		expect(sent.filter(s => s.startsWith('POST'))).toEqual(posts);
+	});
+
+	it('for good, while a folder is imported: the import ends', async () => {
+		instead.POST = Array.from({ length: 3 }, () => async () => json(503, { detail: 'busy' }));
+		const folder = beginFolder(['a', 'b', 'c', 'd', 'e']);
+		await pass();
+		leave();
+		await pass(5000);
+		expect(folder.end).toEqual({ succeeded: 0, failed: 0, skipped: 5 });
+		expect(v.service.batchInProgress).toBe(false);
+	});
+
+	it('and the server had it: its id is kept for that workspace', async () => {
+		const request = hold('POST');
+		const first = begin('one');
+		await pass();
+		leave();
+		request.answer();
+		await pass();
+		expect(first.end).toBe('stopped');
+		expect(v.store.getMemoryId(PATH)).toBe('item-1');
+	});
+});

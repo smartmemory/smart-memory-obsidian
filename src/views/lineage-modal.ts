@@ -18,7 +18,8 @@ export class LineageModal extends Modal {
 	async onOpen(): Promise<void> {
 		const path = this.plugin.mappingStore.getFilePath(this.itemId);
 		if (path && isPathExcluded(path, this.plugin.settings, 'lineage-modal')) return;
-		this.stopWaiting = this.plugin.connection.onEnd(() => this.close());
+		const { connection } = this.plugin;
+		this.stopWaiting = connection.onEnd(() => this.close());
 		const { contentEl } = this;
 		contentEl.empty();
 		contentEl.addClass('smartmemory-lineage-modal');
@@ -73,6 +74,7 @@ export class LineageModal extends Modal {
 				}
 			}
 		} catch (err) {
+			if (!connection.live) return;
 			console.warn(`[smartmemory] lineage failed: ${logReason(err)}`);
 			body.setText(`Failed to load lineage: ${safeReason(err)}`);
 		}
