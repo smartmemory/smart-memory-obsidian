@@ -152,6 +152,54 @@ describe.each<Kind>(['cloud', 'lite'])('a copied note, %s mode', (kind) => {
 	});
 });
 
+describe.each([
+	['cloud', 'automatic', {}], ['cloud', 'manual', { userInitiated: true }],
+	['lite', 'automatic', {}], ['lite', 'manual', { userInitiated: true }],
+] as Array<[Kind, string, object]>)('a copy that is saved after an edit of the original, %s mode, %s saves', (kind, _name, options) => {
+	beforeEach(async () => {
+		server = memoryServer(kind);
+		v = noteVault(server);
+		await v.edit('one', PATH, options);
+		v.write(COPY, 'one', structuredClone(v.notes.get(PATH)!.fm));
+		await v.edit('two', PATH, options);
+	});
+
+	it.each([['changed', 'the copy, changed'], ['as it was', 'one']])('gets a memory of its own with its own text, %s', async (_text, text) => {
+		await v.edit(text, COPY, options);
+		expect(server.texts().sort()).toEqual([text, 'two'].sort());
+		expect(server.items.get(v.store.getMemoryId(PATH)!)!.content).toBe('two');
+		expect(server.items.get(v.store.getMemoryId(COPY)!)!.content).toBe(text);
+	});
+
+	it('also after a restart and more edits of the original', async () => {
+		v.start();
+		await v.edit('three', PATH, options);
+		await v.edit('four', PATH, options);
+		v.start();
+		await v.edit('the copy, changed', COPY, options);
+		expect(server.texts().sort()).toEqual(['four', 'the copy, changed']);
+	});
+
+	it('also after a rename of the copy', async () => {
+		v.rename(COPY, 'Notes/c.md');
+		await v.edit('the copy, changed', 'Notes/c.md', options);
+		expect(server.texts().sort()).toEqual(['the copy, changed', 'two']);
+	});
+
+	it('leaves nothing behind when the copy is deleted instead', async () => {
+		v.remove(COPY);
+		await v.edit('three', PATH, options);
+		expect(server.texts()).toEqual(['three']);
+	});
+
+	it('nor when the copy is in an excluded folder, where it is never saved', async () => {
+		v.settings.excludeFolders = ['Archive/'];
+		v.rename(COPY, 'Archive/copy.md');
+		await v.edit('three', PATH, options);
+		expect(server.texts()).toEqual(['three']);
+	});
+});
+
 describe('a note of another workspace', () => {
 	const header = { type: 'semantic', resource: 'smartmemory://other/old-id', smartmemory: { confidence: 0.4, edges: [{ type: 'RELATES_TO', target: 'old-target' }] }, custom: 'keep' };
 	beforeEach(() => { server = memoryServer('cloud'); v = noteVault(server); });

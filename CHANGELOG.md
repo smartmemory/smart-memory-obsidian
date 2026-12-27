@@ -22,7 +22,7 @@ Fixes found while preparing the plugin's film (OBSIDIAN-DEMO-FILM-1).
 - **A note you deleted does not come back from an old answer.** Its memory leaves Recall, the search list and the inline suggestions, and "Open" says that the note was deleted here. If the note is restored, its memory is found again.
 - **"Open" on a memory without a note writes the text the server has now,** not the text from the list. If the memory is gone or cannot be read, no note is created and a notice says so.
 - **The side panels follow the note.** They are drawn again when another note opens in the same pane, when the note is saved as another memory, and when the server has finished working on it. A click inside a panel still does not redraw it.
-- **A copy of a note no longer takes over the memory of the original.** The copy becomes a memory of its own when it is saved, also when the original is deleted meanwhile.
+- **A copy of a note no longer takes over the memory of the original.** The copy becomes a memory of its own, with its own text, when it is saved, also when the original was edited or deleted before that. With a local (Lite) server, the older text of the original can stay on the server until the copy is saved or deleted.
 - **A note from another workspace is saved as a new memory.** The old memory id and SmartMemory's other data about it are not sent along or kept in the frontmatter. One notice says so.
 - **A note deleted while it was being saved stays deleted.** It does not come back in the lists when the server answers.
 - **A refused request says what happened.** An answer such as 403 or 503 shows the server's own reason, or that the server refused or could not answer. It was reported as a wrong API URL. A really wrong address still is.

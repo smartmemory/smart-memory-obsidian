@@ -15,7 +15,7 @@ export type Break = 'refused' | 'lost' | 'silent';
 export const settle = () => new Promise(r => setTimeout(r, 5));
 export const PATH = 'Notes/a.md';
 
-/** The service replaces the item of the same path in place. Lite does not know paths, and answers a repeated text with the item it has. */
+/** The service replaces the item of the same path in place. Lite does not know paths, and gives every save a new item, also for a text it has. */
 export function memoryServer(kind: Kind) {
 	const items = new Map<string, { content: string; path?: string }>();
 	const calls: string[] = [];
@@ -34,7 +34,7 @@ export function memoryServer(kind: Kind) {
 	const missing = () => Object.assign(new Error('missing'), { status: 404 });
 	const memories = {
 		ingest: vi.fn((content: string, { context }: any) => answer('ingest', () => {
-			const same = [...items].find(([, i]) => kind === 'cloud' ? i.path === context.source_path : i.content === content);
+			const same = kind === 'cloud' ? [...items].find(([, i]) => i.path === context.source_path) : undefined;
 			const item_id = same?.[0] ?? `item-${++made}`;
 			items.set(item_id, { content, path: context.source_path });
 			calls.push(`save ${item_id}`);
@@ -58,6 +58,7 @@ export function noteVault(server: ReturnType<typeof memoryServer>) {
 	const notes = new Map<string, { file: TFile; fm: Record<string, unknown>; body: string }>();
 	let data = JSON.stringify(EMPTY_MAPPINGS);
 	const state = { live: true, headerFails: false, writeFails: false };
+	const ends = new Set<() => void>();
 	const app: any = {
 		vault: {
 			read: async (f: TFile) => {
@@ -83,19 +84,39 @@ export function noteVault(server: ReturnType<typeof memoryServer>) {
 		app, state, events, settings, notes,
 		store: new MappingStore(EMPTY_MAPPINGS),
 		service: null as unknown as IngestService,
+		/** What the plugin talks to. A test may put the real SDK here before start(). */
+		client: { memories: server.memories } as any,
 		start() {
 			state.live = true;
 			self.store = new MappingStore(JSON.parse(data));
+			self.connect();
+		},
+		connect() {
 			const { store } = self;
 			self.service = new IngestService({
-				client: { memories: server.memories } as any, app, mappingStore: store, settings,
+				client: self.client, app, mappingStore: store, settings,
 				isLive: () => state.live,
+				onEnd: (fn: () => void) => { ends.add(fn); return () => { ends.delete(fn); }; },
 				onEvent: event => { events.push(event); },
 				onMappingsChanged: async () => {
 					if (state.writeFails) throw new Error('disk');
 					data = JSON.stringify(store.toJSON());
 				},
 			});
+		},
+		/** The connection ends: another key, server or workspace. */
+		end() {
+			state.live = false;
+			for (const fn of [...ends]) fn();
+			ends.clear();
+		},
+		/** Another key for the same workspace: a new connection with the same list of notes. */
+		reconnect() {
+			self.end();
+			state.live = true;
+			const old = self.service as any;
+			old.isLive = () => false;
+			self.connect();
 		},
 		write(path: string, body: string, fm?: Record<string, unknown>) {
 			const file = notes.get(path)?.file ?? Object.assign(new TFile(), { path, basename: path });

@@ -226,11 +226,13 @@ export class IngestService {
 		}
 		for (const id of waiting) {
 			if (!this.isLive()) return;
-			// Another note may still have it: a copy, or one with the same text.
-			if (this.store.getFilePath(id) || notesNaming(this.app, id).some(file => !this.store.getMemoryId(file.path))) {
+			if (this.store.getFilePath(id)) {
 				this.store.forgetReplaced(id);
 				continue;
 			}
+			// A copy that was not saved yet still names it. The copy never takes it
+			// over (ownHeaderId), and it goes once the copy has a memory of its own.
+			if (notesNaming(this.app, id).some(file => !this.store.getMemoryId(file.path) && !isPathExcluded(file.path, this.settings, 'ingest-file'))) continue;
 			try {
 				await this.client.memories.delete(id);
 			} catch (err) {
