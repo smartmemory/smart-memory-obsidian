@@ -178,7 +178,7 @@ describe('createObsidianFetch', () => {
 			vi.mocked(requestUrl).mockResolvedValue({
 				status: 200,
 				headers: { 'content-type': 'text/plain' },
-				text: 'plain response',
+				text: '{"plain":"response"}',
 				json: undefined as any,
 				arrayBuffer: new ArrayBuffer(0),
 			} as any);
@@ -186,7 +186,7 @@ describe('createObsidianFetch', () => {
 			const fetchFn = createObsidianFetch();
 			const res = await fetchFn('https://api.test/memory/foo');
 
-			expect(await res.text()).toBe('plain response');
+			expect(await res.text()).toBe('{"plain":"response"}');
 		});
 	});
 });

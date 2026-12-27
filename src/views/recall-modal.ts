@@ -1,3 +1,4 @@
+import { safeReason } from '../util/safe-reason';
 import { App, Modal, TFile } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
 import type { Connection } from '../connection';
@@ -66,8 +67,9 @@ export class RecallModal extends Modal {
 			this.stopListening = this.plugin.noteDeleted.on((itemId) =>
 				this.renderResults(resultsEl, visible.filter(r => r.itemId !== itemId && !noteWasDeleted(this.plugin, r.itemId))));
 		} catch (err) {
+			console.warn('[smartmemory] recall failed', err);
 			resultsEl.empty();
-			resultsEl.setText(`Search failed: ${err instanceof Error ? err.message : String(err)}`);
+			resultsEl.setText(`Search failed: ${safeReason(err)}`);
 		}
 	}
 

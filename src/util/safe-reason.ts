@@ -1,0 +1,44 @@
+/** Why something failed, in words that may be shown on a shared or recorded screen. */
+
+const LONGEST = 160;
+const LOOKED_AT = 2_000;
+const HIDDEN = '[hidden]';
+const ADDRESS = '[address]';
+
+const TOP_LEVEL = 'com|net|org|io|ai|dev|app|cloud|co|eu|uk|de|internal|local|localhost|lan|corp|home|test|invalid|example';
+
+/** In this order: a credential inside an address goes with the address. */
+const SENSITIVE: Array<[RegExp, string]> = [
+	[/<[^<>]*>/g, ' '],
+	[/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi, ADDRESS],
+	[/[^\s@"'<>:]+@[^\s@"'<>]+/g, ADDRESS],
+	[/\b(?:bearer|basic)\s+[^\s"',;]+/gi, HIDDEN],
+	// A name and its value: key=..., "api_key": "...", password: ...
+	[/([\w-]*(?:key|token|secret|passw(?:or)?d|authorization|credentials?|cookie))(["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s"',;]+)/gi, `$1$2${HIDDEN}`],
+	[/\b(?:sk|pk|sm|api|key|ghp|xox[a-z])[-_][\w-]{6,}/gi, HIDDEN],
+	// Long runs of letters and digits: keys and tokens without a name.
+	[/\b(?=[\w+/=.-]*\d)(?=[\w+/=.-]*[a-z])[\w+/=-][\w+/=.-]{19,}/gi, HIDDEN],
+	[/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/g, ADDRESS],
+	[/\[[0-9a-f:]*:[0-9a-f:]*\](?::\d+)?/gi, ADDRESS],
+	[new RegExp(`\\b(?:[a-z0-9-]+\\.)+(?:${TOP_LEVEL})\\b(?::\\d+)?[^\\s"',;)]*`, 'gi'), ADDRESS],
+	[/\b[a-z][\w-]*:\d{2,5}\b/gi, ADDRESS],
+];
+
+/** The text without keys, addresses and markup. Of a very long text only the start is kept. */
+export function redact(text: string): string {
+	return SENSITIVE.reduce((rest, [pattern, instead]) => rest.replace(pattern, instead), text.slice(0, LOOKED_AT));
+}
+
+/** The same as one short line. */
+export function safeText(text: string): string {
+	const line = redact(text.trim().split(/[\r\n]/, 1)[0]);
+	const letters = Array.from(line.replace(/\s+/g, ' ').trim());
+	return letters.length > LONGEST ? `${letters.slice(0, LONGEST).join('').replace(/\s+$/, '')}...` : letters.join('');
+}
+
+/** The reason of a failure for a notice or a panel. The whole error belongs in the console. */
+export function safeReason(err: unknown): string {
+	const message = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+	if (/^Network request failed/.test(message)) return 'The server could not be reached. Check your connection and the API URL in settings.';
+	return safeText(message) || 'Unknown error';
+}

@@ -1,3 +1,4 @@
+import { safeReason } from '../util/safe-reason';
 import { App, Modal, Notice } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
 import { openNote } from '../util/open-note';
@@ -72,7 +73,8 @@ export class LineageModal extends Modal {
 				}
 			}
 		} catch (err) {
-			body.setText(`Failed to load lineage: ${err instanceof Error ? err.message : String(err)}`);
+			console.warn('[smartmemory] lineage failed', err);
+			body.setText(`Failed to load lineage: ${safeReason(err)}`);
 		}
 	}
 

@@ -207,7 +207,7 @@ test.describe('search', () => {
 		{ name: '403 without one', status: 403, want: /refused.*HTTP 403/ },
 		{ name: '503 with a reason', status: 503, type: 'application/json', body: '{"detail":"Search is restarting"}', want: /Search is restarting/ },
 		{ name: '503 web page', status: 503, type: 'text/html', body: '<html>Service Unavailable</html>', want: /could not answer.*HTTP 503/ },
-		{ name: '404 web page, a wrong address', status: 404, type: 'text/html', body: '<html>Not found</html>', want: /Not a SmartMemory server at .*Check the API URL/ },
+		{ name: '404 web page, a wrong address', status: 404, type: 'text/html', body: '<html>Not found</html>', want: /Not a SmartMemory server\. Check the API URL/ },
 	];
 
 	test('a refused search says what happened', async ({ obsidian }) => {

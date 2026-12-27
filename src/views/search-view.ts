@@ -1,3 +1,4 @@
+import { safeReason } from '../util/safe-reason';
 import { ItemView, WorkspaceLeaf, Notice } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
 import type { SearchResult } from '../services/search';
@@ -158,7 +159,8 @@ export class SearchView extends ItemView {
 				this.renderError('Daily search limit reached. Upgrade to continue.');
 				return;
 			}
-			this.renderError(`Search failed: ${err instanceof Error ? err.message : String(err)}`);
+			console.warn('[smartmemory] search failed', err);
+			this.renderError(`Search failed: ${safeReason(err)}`);
 		}
 	}
 

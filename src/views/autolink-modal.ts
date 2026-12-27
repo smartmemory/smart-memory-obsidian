@@ -1,3 +1,4 @@
+import { safeReason } from '../util/safe-reason';
 import { App, Modal, TFile, Notice } from 'obsidian';
 import type { LinkProposal } from '../bridge/wikilinks';
 import { applyLinkInsertions, bodyStart, linkInPlace } from '../bridge/wikilinks';
@@ -179,7 +180,7 @@ export class AutolinkModal extends Modal {
 		} catch (err) {
 			// Vault read/modify can fail (file deleted, permissions, sync lock).
 			// Surface it rather than leaking an unhandled rejection.
-			new Notice(`SmartMemory: auto-link failed — ${err instanceof Error ? err.message : String(err)}`);
+			new Notice(`SmartMemory: auto-link failed: ${safeReason(err)}`);
 		} finally {
 			if (!keepOpen) this.close();
 		}

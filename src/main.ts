@@ -1,3 +1,4 @@
+import { safeReason } from './util/safe-reason';
 import { Plugin, Notice, TFile } from 'obsidian';
 
 // Injected by esbuild's `define`; see esbuild.config.mjs.
@@ -375,7 +376,7 @@ export default class SmartMemoryPlugin extends Plugin {
 		const now = Date.now();
 		if (now - this.lastIngestErrorNoticeAt < 10_000) return;
 		this.lastIngestErrorNoticeAt = now;
-		new Notice(`SmartMemory: ${path}: ${error}`, 8000);
+		new Notice(`SmartMemory: ${path}: ${safeReason(error)}`, 8000);
 	}
 
 	private surfaceEnrichmentTimeout(path: string): void {
@@ -902,7 +903,7 @@ export default class SmartMemoryPlugin extends Plugin {
 			// Paginated list can fail mid-walk (network/auth/timeout). Surface a
 			// controlled notice instead of rejecting the command callback.
 			console.error('[smartmemory] diagnose-loop failed', err);
-			new Notice(`SmartMemory diagnose failed: ${err instanceof Error ? err.message : String(err)}`, 10000);
+			new Notice(`SmartMemory diagnose failed: ${safeReason(err)}`, 10000);
 			return;
 		}
 		const active = this.app.workspace.getActiveFile();

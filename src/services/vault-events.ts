@@ -1,3 +1,4 @@
+import { safeReason } from '../util/safe-reason';
 import { TAbstractFile, TFile, Notice } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
 import { KeyedDebouncer } from '../util/debouncer';
@@ -132,8 +133,7 @@ export class VaultEvents {
 			// real bugs (HTTP 422, auth issues, contract drift) for entire test
 			// rounds while every ingest looked like a no-op.
 			console.error('[smartmemory] auto-ingest failed', file.path, err);
-			const msg = err instanceof Error ? err.message : String(err);
-			new Notice(`SmartMemory: auto-ingest failed — ${msg}`, 8000);
+			new Notice(`SmartMemory: auto-ingest failed: ${safeReason(err)}`, 8000);
 		}
 	}
 }

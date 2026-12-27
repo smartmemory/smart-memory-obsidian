@@ -1,3 +1,4 @@
+import { safeReason } from '../util/safe-reason';
 import { Notice } from 'obsidian';
 import type { MemoryEntity } from '@smartmemory/sdk-js/core';
 import type SmartMemoryPlugin from '../main';
@@ -53,7 +54,8 @@ export function registerAutolinkCommand(plugin: SmartMemoryPlugin): void {
 						.filter(e => e.name);
 				}
 			} catch (err) {
-				new Notice(`SmartMemory: failed to fetch entities — ${err instanceof Error ? err.message : String(err)}`);
+				console.warn('[smartmemory] entities for auto-link failed', err);
+				new Notice(`SmartMemory: failed to fetch entities: ${safeReason(err)}`);
 				return;
 			}
 

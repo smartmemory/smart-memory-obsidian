@@ -12,9 +12,9 @@ vi.mock('obsidian', async (importOriginal) => ({
 import { requestUrl } from 'obsidian';
 
 const MONGO_TEXT = 'It looks like you are trying to access MongoDB over HTTP on the native driver port.';
-const CLEAR = 'Not a SmartMemory server at http://127.0.0.1:9014. Check the API URL in settings.';
-const DOWN = (status: number) => `The server at http://127.0.0.1:9014 could not answer (HTTP ${status}). Try again in a few minutes.`;
-const REFUSED = 'The server at http://127.0.0.1:9014 refused the request (HTTP 403). Check the API key and the workspace in settings.';
+const CLEAR = 'Not a SmartMemory server. Check the API URL in settings.';
+const DOWN = (status: number) => `The server could not answer (HTTP ${status}). Try again in a few minutes.`;
+const REFUSED = 'The server refused the request (HTTP 403). Check the API key and the workspace in settings.';
 
 /** Mimics Obsidian's requestUrl result, where `json` is a lazy getter that throws on non-JSON text. */
 function obsidianResult(status: number, text: string) {
@@ -58,7 +58,9 @@ describe('PLUGIN-LITE-PORT-9014-1 / PLUGIN-LITE-DEFAULT-9014-1', () => {
 			expect(await res.text()).toBe(DOWN(row.status));
 		} else if (row.expect === 'clear') {
 			await expect(res.json()).rejects.toThrow(CLEAR);
-			expect(await res.text()).toBe(row.text);
+			// The SDK reads the reason from text(), and only when the answer counts as refused.
+			expect(await res.text()).toBe(CLEAR);
+			expect(res.ok).toBe(false);
 		} else {
 			expect(await res.json()).toEqual(row.value);
 		}
@@ -78,13 +80,19 @@ describe('PLUGIN-LITE-PORT-9014-1 / PLUGIN-LITE-DEFAULT-9014-1', () => {
 		{ name: 'HTML 503', type: 'text/html', status: 503, text: '<html>Unavailable</html>', want: DOWN(503) },
 		{ name: 'HTML 429', type: 'text/html', status: 429, text: '<html>Slow down</html>', want: 'is getting too many requests (HTTP 429)' },
 		{ name: 'HTML 404 is a wrong address', type: 'text/html', status: 404, text: '<html>Not here</html>', want: CLEAR },
+		{ name: 'HTML 200, a page of another server', type: 'text/html', status: 200, text: '<html>Sign in</html>', want: CLEAR },
+		{ name: 'plain text 200', type: 'text/plain', status: 200, text: MONGO_TEXT, want: CLEAR },
+		{ name: 'HTML 200 falsely declared JSON', type: 'application/json', status: 200, text: '<html>Sign in</html>', want: CLEAR },
 		{ name: 'JSON 401 auth kept', type: 'application/json', status: 401, text: '{"detail":"no key"}', want: 'Authentication required' },
 	])('SDK client error message: $name', async ({ type, status, text, want }) => {
 		const result = obsidianResult(status, text);
 		result.headers = { 'content-type': type };
-		vi.mocked(requestUrl).mockResolvedValue(result);
 		const client = new SmartMemoryClient({ apiBaseUrl: 'http://127.0.0.1:9014', fetchFn: createObsidianFetch() });
-		await expect(client.memories.list({ limit: 1 })).rejects.toThrow(want);
+		vi.mocked(requestUrl).mockResolvedValue(result);
+		await expect(client.memories.list({ limit: 1 }), 'answered').rejects.toThrow(want);
+		// Obsidian throws a failure when it is not told not to.
+		vi.mocked(requestUrl).mockRejectedValue(result);
+		await expect(client.memories.list({ limit: 1 }), 'thrown').rejects.toThrow(want);
 	});
 
 	it('SDK client still returns a successful JSON reply', async () => {
@@ -95,10 +103,10 @@ describe('PLUGIN-LITE-PORT-9014-1 / PLUGIN-LITE-DEFAULT-9014-1', () => {
 		await expect(client.memories.list({ limit: 1 })).resolves.toBeDefined();
 	});
 
-	it('message names the origin only, not the path or query', async () => {
+	it('message names no address', async () => {
 		vi.mocked(requestUrl).mockResolvedValue(obsidianResult(200, MONGO_TEXT));
 		const res = await createObsidianFetch()('https://example.test:8443/memory/list?x=1');
-		await expect(res.json()).rejects.toThrow('Not a SmartMemory server at https://example.test:8443. Check the API URL in settings.');
+		await expect(res.json()).rejects.toThrow(/^Not a SmartMemory server\. Check the API URL in settings\.$/);
 	});
 
 	it('user-facing message has no em dash or semicolon', () => {

@@ -22,6 +22,8 @@ Fixes found while preparing the plugin's film (OBSIDIAN-DEMO-FILM-1).
 - **The side panels follow the note.** They are drawn again when another note opens in the same pane, when the note is saved as another memory, and when the server has finished working on it. A click inside a panel still does not redraw it.
 - **A copy of a note no longer takes over the memory of the original.** The copy becomes a memory of its own when it is saved.
 - **A refused request says what happened.** An answer such as 403 or 503 shows the server's own reason, or that the server refused or could not answer. It was reported as a wrong API URL. A really wrong address still is.
+- **A web page in place of an answer says "Not a SmartMemory server. Check the API URL in settings."** This is what a login page, a router or a wrong port sends. It read "Response body could not be read".
+- **Error messages are short and hide keys and addresses,** also in the graph pane, so they can be on a shared screen. The API key you use is taken out of every refusal.
 - **Search says "Searching..." until the answer is there,** no longer "No results". An emptied search field shows nothing.
 
 ## 2.0.11 - 2026-12-26

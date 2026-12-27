@@ -1,3 +1,4 @@
+import { safeReason } from '../util/safe-reason';
 import { ItemView, WorkspaceLeaf, type TFile, Notice } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
 import { noteMemoryId } from '../bridge/note-id';
@@ -130,7 +131,7 @@ export class EntityView extends ItemView {
 			if (seq !== this.refreshSeq) return;
 			root.createDiv({
 				cls: 'smartmemory-entity-empty',
-				text: `Failed to load entities: ${err instanceof Error ? err.message : String(err)}`,
+				text: `Failed to load entities: ${safeReason(err)}`,
 			});
 		}
 	}
@@ -221,7 +222,7 @@ export class EntityView extends ItemView {
 				});
 			renderRows(rows);
 		} catch (err) {
-			section.createDiv({ text: `Lookup failed: ${err instanceof Error ? err.message : String(err)}` });
+			section.createDiv({ text: `Lookup failed: ${safeReason(err)}` });
 		}
 	}
 }
