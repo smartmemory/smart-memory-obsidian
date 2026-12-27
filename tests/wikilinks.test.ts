@@ -168,7 +168,9 @@ describe('bodyStart', () => {
 		['an empty header', '---\n---\nText', '---\n---\n'],
 		['spaces after the marks', '--- \na: 1\n---  \nText', '--- \na: 1\n---  \n'],
 		['a longer rule inside', '---\na: 1\n----\nb: 2\n---\nText', '---\na: 1\n----\nb: 2\n---\n'],
-		['a header that never ends', '---\na: 1\nText', ''],
+		['a header that never ends', '---\na: 1\nText\n', '---\na: 1\nText\n'],
+		['a header behind a byte order mark', '\uFEFF---\na: 1\n---\nText', '\uFEFF---\na: 1\n---\n'],
+		['a byte order mark and no header', '\uFEFFText', '\uFEFF'],
 	])('%s', (_name, text, header) => {
 		expect(bodyStart(text)).toBe(header.length);
 	});

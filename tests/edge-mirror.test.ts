@@ -13,6 +13,8 @@ describe('withEdges', () => {
 			`---\n# mine\ntags: [a,  b]   # odd  spaces\nwhen: 2026-01-02\n${ada}---\nText.`],
 		['an empty block', '---\nsmartmemory:\nzip: 01234\n---\nText.', `---\n${ada}zip: 01234\n---\nText.`],
 		['Windows line ends', '---\r\ntype: note\r\n---\r\nText.', `---\r\ntype: note\r\n${ada.replace(/\n/g, '\r\n')}---\r\nText.`],
+		['a header behind a byte order mark', '\uFEFF---\ntype: note\n---\nText.', `\uFEFF---\ntype: note\n${ada}---\nText.`],
+		['a byte order mark without a header', '\uFEFFText.', `\uFEFF---\n${ada}---\nText.`],
 	])('adds to %s and touches nothing else', (_name, text, want) => {
 		expect(withEdges(text, [edge('ada')])).toBe(want);
 	});
@@ -39,6 +41,10 @@ describe('withEdges', () => {
 		['an old list that is no list', 'smartmemory_relations: mine'],
 	])('leaves %s alone', (_name, header) => {
 		expect(withEdges(`---\n${header}\n---\nText.`, [edge('ada')])).toBeNull();
+	});
+
+	it.each(['---\na: 1\n\nText.', '---\na: 1\nx---', '\uFEFF---\na: 1\n'])('leaves a header alone that is not finished: %j', (text) => {
+		expect(withEdges(text, [edge('ada')])).toBeNull();
 	});
 
 	it('does nothing without edges', () => expect(withEdges('---\na: [1\n---\n', [])).toBe('---\na: [1\n---\n'));

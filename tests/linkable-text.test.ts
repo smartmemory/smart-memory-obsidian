@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readNoteText } from '../src/bridge/markdown-text';
 import { bodyStart, findEntityMentions, linkInPlace } from '../src/bridge/wikilinks';
 
 /** Every place a link to Ada is proposed for, marked in the text. */
@@ -55,6 +56,9 @@ describe('auto-link leaves everything alone that is not plain text', () => {
 		['a template', '{{Ada}} <% Ada %>'],
 		['a heading, whose name other links use', '# Ada\n\nAda x\n==='],
 		['the header', '---\na: Ada\n---\n'],
+		['a header that is not finished', '---\naliases: Ada\nx: 1\n\nAda'],
+		['a header behind a byte order mark', '\uFEFF---\na: Ada\n---\n'],
+		['such a header that is not finished', '\uFEFF---\r\na: Ada\r\n'],
 		['an escaped letter', 'x \\Ada'],
 	])('%s', (_name, text) => {
 		expect(marked(text)).toBe(text);
@@ -71,6 +75,8 @@ describe('auto-link leaves everything alone that is not plain text', () => {
 		['next to code, links and comments', '`Ada` Ada [Ada](x) Ada %%Ada%% Ada', '`Ada` <Ada> [Ada](x) <Ada> %%Ada%% <Ada>'],
 		['with Windows line ends', '---\r\na: Ada\r\n---\r\nx\r\nAda', '---\r\na: Ada\r\n---\r\nx\r\n<Ada>'],
 		['after a tab and an entity', 'a\tb &amp; Ada', 'a\tb &amp; <Ada>'],
+		['after a byte order mark', '\uFEFFAda', '\uFEFF<Ada>'],
+		['after a header behind one', '\uFEFF---\na: Ada\n---\nAda', '\uFEFF---\na: Ada\n---\n<Ada>'],
 		['after an empty header', '---\n---\nAda\n---\nmore Ada', '---\n---\nAda\n---\nmore <Ada>'],
 	])('and still finds the name %s', (_name, text, want) => {
 		expect(marked(text)).toBe(want);
@@ -86,6 +92,18 @@ describe('auto-link leaves everything alone that is not plain text', () => {
 		const start = Date.now();
 		marked(text);
 		expect(Date.now() - start).toBeLessThan(5000);
+	});
+});
+
+describe('where something may be typed', () => {
+	it.each([
+		['nowhere in a header that is not finished', '---\na: 1\n', []],
+		['behind a byte order mark', '\uFEFFab', [1, 2, 3]],
+		['after a header behind one', '\uFEFF---\n---\nab', [9, 10, 11]],
+		['anywhere in a line of text', 'ab', [0, 1, 2]],
+	])('%s', (_name, text, want) => {
+		const note = readNoteText(text);
+		expect([...Array(text.length + 1).keys()].filter(pos => note.canInsertAt(pos))).toEqual(want);
 	});
 });
 

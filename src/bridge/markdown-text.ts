@@ -20,9 +20,19 @@ export interface NoteText {
 	inTable(pos: number): boolean;
 }
 
-/** Where the note's own text starts: after the YAML header, 0 when there is none. */
+const HEADER = /^\uFEFF?---[ \t]*\r?\n(?:---|[\s\S]*?\r?\n---)[ \t]*(?:\r?\n|$)/;
+
+/** 1 when the note begins with a byte order mark, which is not part of its text. */
+export const markLength = (text: string): number => text.startsWith('\uFEFF') ? 1 : 0;
+
+/** True when the note opens a YAML header and never closes it: someone may still be typing it. */
+export function headerIsOpen(text: string): boolean {
+	return /^\uFEFF?---[ \t]*(?:\r?\n|$)/.test(text) && !HEADER.test(text);
+}
+
+/** Where the note's own text starts: after the YAML header, at the end of the note when that is not finished. */
 export function bodyStart(text: string): number {
-	return text.match(/^---[ \t]*\r?\n(?:---|[\s\S]*?\r?\n---)[ \t]*(?:\r?\n|$)/)?.[0].length ?? 0;
+	return HEADER.exec(text)?.[0].length ?? (headerIsOpen(text) ? text.length : markLength(text));
 }
 
 // ---------------------------------------------------------------------------
@@ -86,7 +96,8 @@ function read(text: string): NoteText {
 	const blocks = merge([...found.blocks, ...fences]);
 	const tables = merge(found.tables);
 	// Without a line break after it, the header would run on into what is typed.
-	const closedTo = body > 0 && !text.slice(0, body).endsWith('\n') ? body : body - 1;
+	const runsOn = headerIsOpen(text) || (body > markLength(text) && !text.slice(0, body).endsWith('\n'));
+	const closedTo = runsOn ? body : body - 1;
 	return {
 		isText: (start, end) => {
 			const range = at(plain, start);

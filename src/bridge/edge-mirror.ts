@@ -4,7 +4,7 @@
  * links, and changes nothing in the header but the `smartmemory` block.
  */
 import { type Document, isMap, isScalar, isSeq, Pair, parseDocument, type YAMLMap } from 'yaml';
-import { bodyStart } from './markdown-text';
+import { bodyStart, headerIsOpen, markLength } from './markdown-text';
 import { edgeKey } from './frontmatter';
 
 /** The contract names the target by its resource: CORE-OKF-1/okf-envelope-contract.json, `edges`. */
@@ -18,9 +18,11 @@ const BLOCK = 'smartmemory';
 /** The text with the edges in its header, or null when the header cannot take them safely. */
 export function withEdges(text: string, edges: TypedEdge[]): string | null {
 	if (edges.length === 0) return text;
+	if (headerIsOpen(text)) return null;
 	const end = bodyStart(text);
+	const mark = markLength(text);
 	const eol = /^[^\n]*\r\n/.test(text) ? '\r\n' : '\n';
-	if (end === 0) return ['---', blockWith(edges), '---', ''].join('\n').replace(/\n/g, eol) + text;
+	if (end === mark) return text.slice(0, mark) + ['---', blockWith(edges), '---', ''].join('\n').replace(/\n/g, eol) + text.slice(mark);
 
 	const from = text.indexOf('\n') + 1;
 	const to = text.slice(0, end).search(/---[ \t]*\r?\n?$/);
