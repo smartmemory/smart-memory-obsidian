@@ -1023,6 +1023,9 @@
 .smartmemory-graph-view .grid {
   display: grid;
 }
+.smartmemory-graph-view .contents {
+  display: contents;
+}
 .smartmemory-graph-view .hidden {
   display: none;
 }

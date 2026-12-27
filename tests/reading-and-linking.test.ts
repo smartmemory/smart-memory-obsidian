@@ -91,6 +91,19 @@ describe('noteLink', () => {
 		expect(noteLink(app(''), 'old/Bob.md', 'a.md')).toBeNull();
 	});
 
+	// What Obsidian 1.16.2 and 1.7.4 write for these names, and whether the link finds the note.
+	it.each([
+		['C# plan', '[[C# plan]]', false], ['a|b', '[[a|b|a|b]]', false], ['x]] y', '[[x]] y]]', false],
+		['50% off', '[[50% off]]', true], ['a [b]', '[[a [b]]]', true], ['a^b', '[[a^b]]', true],
+		['C# plan', '[C# plan](C#%20plan.md)', false], ['50% off', '[50% off](50%%20off.md)', false],
+		['a [b]', '[a](a%20[b].md)', true], ['a^b', '[a^b](a^b.md)', true], ['Isaac Asimov', '[I](../../Isaac%20Asimov.md)', true],
+		['C# notes/plan', '[[plan]]', true], ['C# notes/plan', '[[C# notes/plan]]', false], ['C# notes/plan', '[plan](../C#%20notes/plan.md)', false],
+	])('to %s, written %s, is only given when it works', (name, link, works) => {
+		const odd = Object.assign(new TFile(), { path: `${name}.md` });
+		const vault: any = { vault: { getAbstractFileByPath: () => odd }, fileManager: { generateMarkdownLink: () => link } };
+		expect(noteLink(vault, odd.path, 'projects/books/notes.md')).toBe(works ? link : null);
+	});
+
 	it('for a note that does not exist yet follows the link setting too', () => {
 		const vault = (markdown: boolean): any => ({ vault: { getConfig: () => markdown } });
 		const name = titleAsName('Plan #2 [draft] (new)');
@@ -127,6 +140,20 @@ describe('in a vault', () => {
 		expect(h.read(h.file)).toBe(h.initial.replace('Target', '[[Goal|Target]]').replace('semantic\n', `semantic\n${head}`));
 		expect(h.writes).toBe(1);
 		expect(/Not recorded.*Goal\.md/.test((Notice as any).lastMessage)).toBe(on && !head);
+	});
+
+	it('auto-link names the notes it cannot link to', async () => {
+		h = await exclusionVault(false, 'Public/note.md');
+		h.add('C# plan.md');
+		const start = h.initial.indexOf('Target');
+		const modal = new AutolinkModal(h.app, h.file, h.initial, [
+			{ start, end: start + 6, matchedText: 'Target', target: 'C# plan.md', entityName: 'Target' },
+		], h.plugin);
+		modal.onOpen();
+		expect(modal.contentEl.querySelectorAll('.smartmemory-autolink-row')).toHaveLength(0);
+		expect(modal.contentEl.textContent).toMatch(/Not linked: C# plan\.md\..*breaks links/);
+		await (modal as any).applyAndClose();
+		expect(h.writes).toBe(0);
 	});
 
 	/** Recall or the inline bar with one result, Public/other.md, opened for the note with "Target" selected. */

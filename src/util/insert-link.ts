@@ -1,6 +1,7 @@
 import { type App, type Editor, MarkdownView, Notice, type TFile } from 'obsidian';
 import { readNoteText } from '../bridge/markdown-text';
 import { linkInPlace } from '../bridge/wikilinks';
+import { NO_LINK } from './note-link';
 
 /** The note and the place in it that a list of results was opened for. */
 export interface InsertSpot {
@@ -38,7 +39,7 @@ export function isSameSpot(app: App, spot: InsertSpot): boolean {
  */
 export function insertAtSpot(app: App, spot: InsertSpot | null, link: string | null): boolean {
 	const problem = !spot ? 'open a note first to insert links.'
-		: !link ? 'that note is not in the vault any more. No link was inserted.'
+		: !link ? `no link was inserted. ${NO_LINK}`
 			: !isSameSpot(app, spot) ? 'the note or the cursor changed in the meantime. No link was inserted.'
 				: spot.mode !== 'source' ? 'this note is in reading view. Switch to editing to insert a link.'
 					: insertLink(spot.editor, link);

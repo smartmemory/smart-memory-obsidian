@@ -25,9 +25,9 @@ const notes = (files: Record<string, string>) => (vaultDir: string) => {
 };
 
 /** The option "Use [[Wikilinks]]" of Obsidian, turned off. */
-function useMarkdownLinks(vaultDir: string): void {
+function useMarkdownLinks(vaultDir: string, more: Record<string, unknown> = {}): void {
 	const file = resolve(vaultDir, '.obsidian/app.json');
-	writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), useMarkdownLinks: true }));
+	writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), useMarkdownLinks: true, ...more }));
 }
 
 const clickIntoNote = (page: Page) => page.locator('.workspace-split.mod-root .cm-content').click();
@@ -132,6 +132,50 @@ test.describe('auto-link', () => {
 	});
 });
 
+test.describe('auto-link from a note in a folder', () => {
+	const SOURCE = 'projects/books/notes.md';
+	const cases = [
+		{
+			name: 'wikilinks', prepare: () => {}, skipped: 'people/C# club.md',
+			want: 'Met [[Isaac Asimov]] at C# club and [[50% club]] today.\n',
+			found: { 'people/Isaac Asimov.md': 1, 'people/50% club.md': 1 },
+		},
+		{
+			name: 'relative Markdown links', prepare: (dir: string) => useMarkdownLinks(dir, { newLinkFormat: 'relative' }),
+			skipped: 'people/C# club.md, people/50% club.md',
+			want: 'Met [Isaac Asimov](../../people/Isaac%20Asimov.md) at C# club and 50% club today.\n',
+			found: { 'people/Isaac Asimov.md': 1 },
+		},
+	];
+	for (const { name, prepare, skipped, want, found } of cases) {
+		test.describe(name, () => {
+			test.use({
+				backend: { items: [item('mem-one', 'One', ['Isaac Asimov', 'C# club', '50% club'])] },
+				mappings: { [SOURCE]: 'mem-one' },
+				prepareVault: async ({}, use) => use((vaultDir) => {
+					prepare(vaultDir);
+					notes({
+						[SOURCE]: 'Met Isaac Asimov at C# club and 50% club today.\n',
+						'people/Isaac Asimov.md': 'A.\n', 'people/C# club.md': 'B.\n', 'people/50% club.md': 'C.\n',
+					})(vaultDir);
+				}),
+			});
+
+			test('every written link leads to its note, the others are named', async ({ obsidian }) => {
+				await obsidian.openNote(SOURCE);
+				await obsidian.runCommand('autolink-current-note');
+				const modal = obsidian.page.locator('.smartmemory-autolink-modal');
+				await expect(modal.locator('.smartmemory-autolink-left-out')).toContainText(`Not linked: ${skipped}. `);
+				await modal.getByRole('button', { name: 'Apply selected' }).click();
+				await expect.poll(() => obsidian.readNote(SOURCE)).toBe(want);
+				await expect
+					.poll(() => obsidian.page.evaluate((path) => (window as any).app.metadataCache.resolvedLinks[path], SOURCE))
+					.toEqual(found);
+			});
+		});
+	}
+});
+
 test.describe('recall', () => {
 	const SENTENCE = 'The bluebird sings at dawn.';
 	const TEXT = `# Morning\n\n${SENTENCE} Then it flies off.\n`;
@@ -207,6 +251,8 @@ test.describe('search', () => {
 		{ name: '403 without one', status: 403, want: /refused.*HTTP 403/ },
 		{ name: '503 with a reason', status: 503, type: 'application/json', body: '{"detail":"Search is restarting"}', want: /Search is restarting/ },
 		{ name: '503 web page', status: 503, type: 'text/html', body: '<html>Service Unavailable</html>', want: /could not answer.*HTTP 503/ },
+		{ name: '200 web page, another server', status: 200, type: 'text/html', body: '<html>Router login</html>', want: /Not a SmartMemory server\. Check the API URL/ },
+		{ name: '403 with an address', status: 403, type: 'application/json', body: '{"detail":"Refused by https://box.example/x"}', want: /Refused by \[address\]$/ },
 		{ name: '404 web page, a wrong address', status: 404, type: 'text/html', body: '<html>Not found</html>', want: /Not a SmartMemory server\. Check the API URL/ },
 	];
 

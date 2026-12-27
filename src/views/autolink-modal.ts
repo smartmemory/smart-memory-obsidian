@@ -6,7 +6,7 @@ import { edgeWorkspace, recordLinks } from '../bridge/link-edges';
 import type { Connection } from '../connection';
 import type SmartMemoryPlugin from '../main';
 import { isPathExcluded } from '../util/exclusions';
-import { noteLink } from '../util/note-link';
+import { NO_LINK, noteLink } from '../util/note-link';
 
 export class AutolinkModal extends Modal {
 	private file: TFile;
@@ -16,6 +16,7 @@ export class AutolinkModal extends Modal {
 	/** The links on the screen. Only these are written. */
 	private shown = new Map<LinkProposal, string>();
 	private connection: Connection;
+	private unlinkable: string[] = [];
 	private stopWaiting: () => void = () => {};
 
 	constructor(app: App, file: TFile, originalText: string, proposals: LinkProposal[], private plugin: SmartMemoryPlugin) {
@@ -39,9 +40,12 @@ export class AutolinkModal extends Modal {
 		contentEl.createEl('h2', {
 			text: `Auto-link: ${this.proposals.length} proposed link${this.proposals.length === 1 ? '' : 's'}`,
 		});
+		if (this.unlinkable.length > 0) {
+			contentEl.createEl('p', { cls: 'smartmemory-autolink-left-out', text: `Not linked: ${this.unlinkable.join(', ')}. ${NO_LINK}` });
+		}
 
 		if (this.proposals.length === 0) {
-			contentEl.createDiv({ text: 'No new entity mentions found in this note.' });
+			contentEl.createDiv({ text: this.unlinkable.length > 0 ? 'There is no link to add.' : 'No new entity mentions found in this note.' });
 			const closeBtn = contentEl.createEl('button', { text: 'Close' });
 			closeBtn.addEventListener('click', () => this.close());
 			return;
@@ -72,12 +76,13 @@ export class AutolinkModal extends Modal {
 		this.contentEl.empty();
 	}
 
-	/** Reads the links as they are now. A note that is not in the vault any more is not proposed. */
+	/** Reads the links as they are now. What cannot be linked is not proposed, but named. */
 	private readLinks(): void {
 		this.shown.clear();
 		for (const p of this.proposals) {
 			const link = this.linkFor(p);
 			if (link) this.shown.set(p, link);
+			else if (!this.unlinkable.includes(p.target)) this.unlinkable.push(p.target);
 		}
 		this.proposals = this.proposals.filter(p => this.shown.has(p));
 	}
