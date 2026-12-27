@@ -255,7 +255,9 @@ export class TFolder {
 
 export class Notice {
 	static lastMessage: string | null = null;
+	static all: string[] = [];
 	constructor(msg: string) {
 		Notice.lastMessage = msg;
+		Notice.all.push(msg);
 	}
 }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Notice, Plugin, Setting } from './__mocks__/obsidian';
+import { Notice, Plugin, Setting, TFolder } from './__mocks__/obsidian';
 import { RecallModal } from '../src/views/recall-modal';
 import { LineageModal } from '../src/views/lineage-modal';
 import { SearchView } from '../src/views/search-view';
@@ -316,14 +316,13 @@ describe('a long command that the switch cut off does nothing in the new workspa
 	});
 
 	it('a folder import does not count the notes it left as empty', async () => {
+		(world.file as any).parent = Object.assign(new TFolder(), { children: [world.file] });
 		const run = world.commands.get('ingest-folder').callback();
 		await settle();
-		const request = lastCall('GET');
+		expect(Notice.lastMessage).toContain('ingesting 1 notes');
+		Notice.all = [];
 		await world.change({ workspaceId: 'ws-b' });
-		Notice.lastMessage = null;
-		request.answer({ item_id: 'item-a' });
-		await settle();
 		await run;
-		expect(Notice.lastMessage).toBeNull();
+		expect(Notice.all.filter(text => text.includes('0 ingested'))).toEqual([]);
 	});
 });
