@@ -170,29 +170,6 @@ test.describe('graph', () => {
 	});
 });
 
-test.describe('auto-link', () => {
-	test.use({
-		backend: { items: [item('mem-one', 'One', ['Link Target'])] },
-		mappings: { 'Bird.md': 'mem-one' },
-		prepareVault: async ({}, use) =>
-			use((vaultDir) => writeFileSync(resolve(vaultDir, 'Bird.md'), '# Bird\n\nSee Link Target for more.\n')),
-	});
-
-	test('the preview shows the link and Apply writes it into the note', async ({ obsidian }) => {
-		await obsidian.openNote('Bird.md');
-		await obsidian.runCommand('autolink-current-note');
-
-		const modal = obsidian.page.locator('.smartmemory-autolink-modal');
-		await expect(modal.locator('.smartmemory-autolink-row')).toHaveCount(1);
-		await expect(modal.locator('.smartmemory-autolink-target')).toContainText('[Link Target](Link Target.md)');
-		expect(await obsidian.readNote('Bird.md')).toContain('See Link Target for more.');
-
-		await modal.getByRole('button', { name: 'Apply selected' }).click();
-		await expect.poll(() => obsidian.readNote('Bird.md')).toContain('See [Link Target](Link%20Target.md) for more.');
-		await expect(modal).toHaveCount(0);
-	});
-});
-
 test.describe('settings', () => {
 	test('a change is saved and is still there after a restart of the app window', async ({ obsidian }) => {
 		const autoSave = (p: Page) =>

@@ -32,7 +32,18 @@ export interface MockItem {
 	entities: string[];
 }
 
+/** An answer a test puts in place of the normal one. */
+export interface MockFault {
+	status: number;
+	type?: string;
+	body?: string;
+}
+
 export interface MockBackend {
+	/** Answers for one path, until the test takes them out again. */
+	faults: Map<string, MockFault>;
+	/** How long a search takes. */
+	searchDelayMs: number;
 	port: number;
 	url: string;
 	requests: MockRequest[];
@@ -146,6 +157,8 @@ export function startMockBackend(
 ): Promise<MockBackend> {
 	const requests: MockRequest[] = [];
 	const items = new Map<string, MockItem>(seed.map((i) => [i.item_id, i]));
+	const faults = new Map<string, MockFault>();
+	const backend = { requests, items, faults, searchDelayMs: 0 };
 	let saves = 0;
 
 	const server = createServer(async (req, res) => {
@@ -163,6 +176,13 @@ export function startMockBackend(
 		if (log) console.log(`[mock-backend] ${req.method} ${req.url}`);
 
 		if (req.method === 'OPTIONS') return send(res, 204, {});
+
+		const fault = faults.get(path);
+		if (fault) {
+			res.writeHead(fault.status, { ...(fault.type ? { 'Content-Type': fault.type } : {}), 'Access-Control-Allow-Origin': '*' });
+			res.end(fault.body ?? '');
+			return;
+		}
 
 		// Health probe (unauthenticated) — keep the plugin in cloud mode.
 		if (path.endsWith('/health')) {
@@ -210,6 +230,7 @@ export function startMockBackend(
 			return send(res, 200, { items: [...items.values()].slice(offset, offset + limit), total: items.size });
 		}
 		if (path === '/memory/search') {
+			if (backend.searchDelayMs) await new Promise((r) => setTimeout(r, backend.searchDelayMs));
 			const query = String(body?.query ?? '').toLowerCase();
 			const hits = [...items.values()].filter((i) => i.content.toLowerCase().includes(query));
 			return send(res, 200, { items: hits.slice(0, body?.top_k ?? 10).map((i, n) => ({ ...i, entities: null, score: 0.9 - n / 100 })) });
@@ -249,16 +270,14 @@ export function startMockBackend(
 	return new Promise((resolve) => {
 		server.listen(0, '127.0.0.1', () => {
 			const { port } = server.address() as AddressInfo;
-			resolve({
+			resolve(Object.assign(backend, {
 				port,
 				url: `http://127.0.0.1:${port}`,
-				requests,
-				items,
 				close: () => new Promise<void>((r) => {
 					server.close(() => r());
 					server.closeAllConnections();
 				}),
-			});
+			}));
 		});
 	});
 }
