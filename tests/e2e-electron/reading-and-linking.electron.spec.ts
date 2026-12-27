@@ -90,9 +90,12 @@ test.describe('auto-link', () => {
 
 		const modal = obsidian.page.locator('.smartmemory-autolink-modal');
 		await expect(modal.locator('.smartmemory-autolink-row')).toHaveCount(3);
-		await expect(modal.locator('.smartmemory-autolink-target')).toHaveText([
-			'[[Link Target]]', '[[Link Target|link target]]', '[[Link Target\\|link target]]',
-		]);
+		const shown = await modal.locator('.smartmemory-autolink-target').allTextContents();
+		// Newer Obsidian versions shorten a link whose text differs only in case.
+		expect([
+			['[[Link Target]]', '[[Link Target|link target]]', '[[Link Target\\|link target]]'],
+			['[[Link Target]]', '[[link target]]', '[[link target]]'],
+		]).toContainEqual(shown);
 		await expect(modal).not.toContainText('---\n');
 		await expect(modal).not.toContainText('field-notes');
 		expect(await obsidian.readNote('Bird.md')).toBe(files['Bird.md']);
@@ -101,8 +104,8 @@ test.describe('auto-link', () => {
 		await expect(modal).toHaveCount(0);
 		await obsidian.page.waitForTimeout(1_000);
 		expect(await obsidian.readNote('Bird.md')).toBe(
-			`${HEADER}[[Link Target]] is the start, a [[Link Target|link target]] comes later.\n\n`
-			+ '| Place | Seen |\n| --- | --- |\n| [[Link Target\\|link target]] | yes |\n',
+			`${HEADER}${shown[0]} is the start, a ${shown[1]} comes later.\n\n`
+			+ `| Place | Seen |\n| --- | --- |\n| ${shown[2]} | yes |\n`,
 		);
 		// Obsidian itself finds the note behind every link.
 		await expect
