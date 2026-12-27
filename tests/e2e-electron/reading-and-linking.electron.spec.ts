@@ -96,7 +96,7 @@ test.describe('auto-link', () => {
 			['[[Link Target]]', '[[Link Target|link target]]', '[[Link Target\\|link target]]'],
 			['[[Link Target]]', '[[link target]]', '[[link target]]'],
 		]).toContainEqual(shown);
-		await expect(modal).not.toContainText('---\n');
+		await expect(modal).not.toContainText('Bird watching');
 		await expect(modal).not.toContainText('field-notes');
 		expect(await obsidian.readNote('Bird.md')).toBe(files['Bird.md']);
 
