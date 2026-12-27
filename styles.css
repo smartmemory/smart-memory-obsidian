@@ -1017,6 +1017,9 @@
 .smartmemory-graph-view .inline-flex {
   display: inline-flex;
 }
+.smartmemory-graph-view .table {
+  display: table;
+}
 .smartmemory-graph-view .grid {
   display: grid;
 }
