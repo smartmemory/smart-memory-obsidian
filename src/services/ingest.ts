@@ -1,4 +1,4 @@
-import type { App, TFile } from 'obsidian';
+import { TFile, type App } from 'obsidian';
 import type { MemoryItem, MemoryNeighbor, MemoryRelation, SmartMemoryClient } from '@smartmemory/sdk-js/core';
 import type { MappingStore } from '../bridge/mapping-store';
 import type { SmartMemorySettings } from '../types';
@@ -6,6 +6,7 @@ import { writeSmartMemoryFrontmatter } from '../bridge/frontmatter';
 import { noteMemoryId, notesNaming, type NoteIdHost } from '../bridge/note-id';
 import { parseOkf, parseResource, type OkfDocument } from '../bridge/okf';
 import { resourceWorkspace } from '../bridge/resource-workspace';
+import { inTurn } from './save-queue';
 import { isPathExcluded } from '../util/exclusions';
 import { logReason } from '../util/safe-reason';
 import { readSaveReceipt, storedDespiteFailure, type SavedItem } from './save-receipt';
@@ -41,6 +42,8 @@ export interface IngestServiceConfig {
 	onMappingsChanged?: () => void | Promise<void>;
 	/** False once the connection of `client` has ended. Nothing is started or written then. */
 	isLive?: () => boolean;
+	/** Runs `fn` when that connection ends. Returns how to take that back. */
+	onEnd?: (fn: () => void) => () => void;
 }
 
 export interface BatchResult {
@@ -93,11 +96,12 @@ export class IngestService {
 	private onEvent?: (event: IngestEvent) => void;
 	private onMappingsChanged?: () => void | Promise<void>;
 	private isLive: () => boolean;
+	private onEnd: (fn: () => void) => () => void;
 	/** Notes that are being saved now. */
 	private saving = 0;
 	/** False when the list of notes could not be written to disk. */
 	private stored: Promise<boolean> = Promise.resolve(true);
-	/** Older items are removed only while nothing is saved: Lite may answer a save with one of them. */
+	/** Older items are removed only while nothing is saved: the hosted service may answer a save at the old path of a renamed note with one of them. */
 	private removing: Promise<void> = Promise.resolve();
 	public get inProgress(): number {
 		return this.saving;
@@ -135,6 +139,7 @@ export class IngestService {
 		this.onEvent = cfg.onEvent;
 		this.onMappingsChanged = cfg.onMappingsChanged;
 		this.isLive = cfg.isLive ?? (() => true);
+		this.onEnd = cfg.onEnd ?? (() => () => {});
 	}
 
 	private notifyMappingsChanged(): void {
@@ -150,8 +155,28 @@ export class IngestService {
 		return { app: this.app, mappingStore: this.store, settings: this.settings };
 	}
 
+	/** Deleted, also when another note has its path now. */
 	private isGone(file: TFile): boolean {
-		return !this.app.vault.getAbstractFileByPath(file.path);
+		const there = this.app.vault.getAbstractFileByPath(file.path);
+		return !there || (there instanceof TFile && there !== file);
+	}
+
+	/**
+	 * A request other than a save, which fails when the connection ends. The
+	 * connection never answers it then, and the next save of the note, perhaps on
+	 * a new connection, would wait for it forever.
+	 */
+	private async ask<T>(request: () => Promise<T>): Promise<T> {
+		if (!this.isLive()) throw new Error('the connection has ended');
+		let undo = () => {};
+		const ended = new Promise<never>((_resolve, reject) => {
+			undo = this.onEnd(() => { reject(new Error('the connection has ended')); });
+		});
+		try {
+			return await Promise.race([request(), ended]);
+		} finally {
+			undo();
+		}
 	}
 
 	private knownId(file: TFile): string | null {
@@ -161,7 +186,7 @@ export class IngestService {
 	/** The server item for `id`, or null when it is gone (404, or a 200 naming no item). Other failures rethrow so the caller can retry. */
 	private async remoteItem(id: string): Promise<MemoryItem | null> {
 		try {
-			const remote = await this.client.memories.get(id);
+			const remote = await this.ask(() => this.client.memories.get(id));
 			return remote?.item_id ? remote : null;
 		} catch (err) {
 			if (isNotFound(err)) return null;
@@ -182,13 +207,16 @@ export class IngestService {
 	/** Saves the text of a note. Null when it may no longer be sent. */
 	private async saveNote(content: string, file: TFile, okf: OkfDocument | null): Promise<SavedItem | null> {
 		const stop = () => !this.isLive() || this.isGone(file) || isPathExcluded(file.path, this.settings, 'ingest-file');
-		await this.removing;
+		if (this.settings.mode !== 'lite') {
+			await this.removing;
+			return stop() ? null : this.saveContent(content, file.path, okf);
+		}
 		if (stop()) return null;
-		if (this.settings.mode !== 'lite') return this.saveContent(content, file.path, okf);
 
 		// Lite does not know the path of a note, so a text it stored without us
-		// hearing of it would stay beside the next one. The text is kept until it
-		// is answered. Sent again, Lite names the item it already has for it.
+		// hearing of it stays beside the next one. The text is kept until it is
+		// answered and is sent again before the next one. That does not find the
+		// lost item: Lite gives every save a new one.
 		const lost = this.store.getUnanswered(file.path);
 		if (lost !== undefined && lost !== content) {
 			try {
@@ -234,10 +262,12 @@ export class IngestService {
 			// over (ownHeaderId), and it goes once the copy has a memory of its own.
 			if (notesNaming(this.app, id).some(file => !this.store.getMemoryId(file.path) && !isPathExcluded(file.path, this.settings, 'ingest-file'))) continue;
 			try {
-				await this.client.memories.delete(id);
+				await this.ask(() => this.client.memories.delete(id));
 			} catch (err) {
 				if (!isNotFound(err)) {
 					console.warn(`[smartmemory] an older item was not removed, the next save tries again: ${logReason(err)}`);
+					// Without an answer the next one would only make the saves wait longer.
+					if (!isAnswer(err)) break;
 					continue;
 				}
 			}
@@ -266,146 +296,15 @@ export class IngestService {
 		return { itemId: '', skipped: 'unmatched' };
 	}
 
+	/** Saves a note. The saves of one note run one after another, and each reads the note when its turn comes. */
 	async ingestFile(file: TFile, options: IngestFileOptions = {}): Promise<IngestFileResult> {
 		const excluded = () => isPathExcluded(file.path, this.settings, 'ingest-file');
 		if (excluded()) return { itemId: '', skipped: 'excluded' };
 		if (!this.isLive()) return { itemId: '', skipped: 'stopped' };
 		this.emit({ type: 'ingest-start', path: file.path });
 		this.saving++;
-
 		try {
-			const raw = await this.app.vault.read(file);
-			if (!this.isLive()) return { itemId: '', skipped: 'stopped' };
-			if (excluded()) return { itemId: '', skipped: 'excluded' };
-			// Parse OKF rather than discarding frontmatter wholesale. The body is
-			// still the ingest text, while native fields, extension data, and
-			// preserved producer keys travel in structured context.
-			let okf: OkfDocument | null = null;
-			if (raw.startsWith('---')) {
-				try {
-					okf = parseOkf(raw);
-				} catch {
-					console.warn('[smartmemory] Note frontmatter is not valid OKF; ingesting as an unconverted note');
-				}
-			}
-			const content = okf?.body ?? stripLeadingFrontmatter(raw);
-			if (!content.trim()) {
-				console.warn('[smartmemory] ingest skipped: note is empty');
-				return { itemId: '', skipped: 'empty' };
-			}
-			const newHash = hashContent(content);
-			const oldHash = this.store.getContentHash(file.path);
-			const existingId = this.knownId(file);
-			// The address and envelope of another memory do not describe this one.
-			const names = okf ? namedMemory(okf, raw, existingId, resourceWorkspace(this.settings)) : 'own';
-			if (okf && names !== 'own') okf = { ...okf, resource: null, smartmemory: {} };
-
-			let itemId: string;
-			let saved: SavedItem | null = null;
-			let adopted = false;
-			if (options.metadataOnly && existingId) {
-				// Metadata-only: PUT update, skip pipeline re-extraction.
-				// MemoriesAPI.update accepts { metadata } directly (deep-merged).
-				await this.client.memories.update(existingId, {
-					metadata: { source_path: file.path },
-				});
-				itemId = existingId;
-			} else if (existingId && oldHash === newHash) {
-				// Content unchanged — verify the remote memory still exists before
-				// short-circuiting. Only re-ingest on a true 404; on transient
-				// failures (5xx, network) we re-throw so the caller can retry,
-				// rather than silently creating a duplicate remote memory.
-				const remote = await this.remoteItem(existingId);
-				if (excluded()) return { itemId: '', skipped: 'excluded' };
-				if (remote) {
-					this.emit({ type: 'ingest-complete', path: file.path, itemId: existingId });
-					return { itemId: existingId };
-				}
-				// The note's item is gone from the server. Uploading it again is a
-				// new save of an unmatched note: only when the user asked.
-				if (!options.userInitiated) return this.unmatched(file.path, existingId);
-				saved = await this.saveNote(content, file, okf);
-				itemId = saved?.itemId ?? '';
-			} else if (existingId && oldHash === undefined) {
-				// Adoption (G136). The note already carries an item id (frontmatter
-				// or a restored mapping) but this device never synced it. When the
-				// server holds that item, adopt it by id: record the mapping, the
-				// content baseline and the revision, and make NO ingest call. When
-				// nothing matches, it is an unmatched note and is not uploaded
-				// unless the user asked.
-				const remote = await this.remoteItem(existingId);
-				if (excluded()) return { itemId: '', skipped: 'excluded' };
-				if (remote) {
-					itemId = existingId;
-					adopted = true;
-					if (typeof remote.revision === 'number') saved = { itemId, revision: remote.revision };
-				} else {
-					if (!options.userInitiated) return this.unmatched(file.path, existingId);
-					saved = await this.saveNote(content, file, okf);
-					itemId = saved?.itemId ?? '';
-				}
-			} else {
-				// First time OR content changed. The new text is saved first. The
-				// hosted service finds the item by the path and changes it in place.
-				// Lite answers with a new one, and the older one goes when the new
-				// one is on record (removeReplaced).
-				if (existingId && !options.userInitiated && await this.isMissing(existingId)) {
-					return this.unmatched(file.path, existingId);
-				}
-				if (excluded()) return { itemId: '', skipped: 'excluded' };
-				saved = await this.saveNote(content, file, okf);
-				itemId = saved?.itemId ?? '';
-			}
-			if (!itemId) return { itemId: '', skipped: !this.isLive() ? 'stopped' : this.isGone(file) ? 'deleted' : 'excluded' };
-
-			for (const older of [existingId, this.store.getMemoryId(file.path)]) {
-				if (older && older !== itemId) this.store.replace(older);
-			}
-			if (this.isGone(file)) {
-				// Its memory stays on the server, as with every deleted note, and out of the lists.
-				this.store.memoryDeleted(itemId, file.path);
-				this.notifyMappingsChanged();
-				return { itemId, skipped: 'deleted' };
-			}
-			this.store.set(file.path, itemId);
-			this.store.setContentHash(file.path, newHash);
-			if (saved) this.store.setRevision(file.path, saved.revision);
-			this.notifyMappingsChanged();
-			// The note is saved in the old workspace, and only its list knows it.
-			if (!this.isLive()) return { itemId, skipped: 'stopped' };
-			if (excluded()) return { itemId: '', skipped: 'excluded' };
-
-			if (names === 'foreign' && !existingId) this.emit({ type: 'foreign-note', path: file.path });
-
-			// Mark before writing so the modify event fired by our own write
-			// is suppressed at the vault-events layer.
-			this.markSelfWrite(file.path);
-			// Always write the ID + sync timestamp; entities/relations come from enrichFile()
-			const writeResult = await writeSmartMemoryFrontmatter(this.app, file, { id: itemId }, this.settings, this.isLive);
-			if (!writeResult.ok) {
-				// Frontmatter write failed (malformed YAML in the note) — surface
-				// to caller. Mapping is still updated so re-running enrichment
-				// can recover when the file is fixed.
-				this.emit({
-					type: 'ingest-error',
-					path: file.path,
-					error: `frontmatter write failed: ${writeResult.error.message}`,
-				});
-			}
-
-			this.emit({ type: 'ingest-complete', path: file.path, itemId });
-
-			if (!options.skipEnrichment) {
-				console.debug(`[smartmemory] kicking off enrichment poll for ${itemId}`);
-				// Fire-and-forget enrichment poll — don't block ingest completion
-				void this.enrichFile(file).catch((err) => {
-					console.error(`[smartmemory] enrichFile threw: ${logReason(err)}`);
-				});
-			} else {
-				console.debug('[smartmemory] enrichment skipped (skipEnrichment=true)');
-			}
-
-			return adopted ? { itemId, adopted } : { itemId };
+			return await inTurn(this.store, file, () => this.saveInTurn(file, options, excluded));
 		} catch (err) {
 			if (!this.isLive()) {
 				console.warn(`[smartmemory] a save failed after the connection changed: ${logReason(err)}`);
@@ -421,6 +320,144 @@ export class IngestService {
 				});
 			}
 		}
+	}
+
+	private async saveInTurn(file: TFile, options: IngestFileOptions, excluded: () => boolean): Promise<IngestFileResult> {
+		if (!this.isLive()) return { itemId: '', skipped: 'stopped' };
+		if (excluded()) return { itemId: '', skipped: 'excluded' };
+		if (this.isGone(file)) return { itemId: '', skipped: 'deleted' };
+		const raw = await this.app.vault.read(file);
+		if (!this.isLive()) return { itemId: '', skipped: 'stopped' };
+		if (excluded()) return { itemId: '', skipped: 'excluded' };
+		// Parse OKF rather than discarding frontmatter wholesale. The body is
+		// still the ingest text, while native fields, extension data, and
+		// preserved producer keys travel in structured context.
+		let okf: OkfDocument | null = null;
+		if (raw.startsWith('---')) {
+			try {
+				okf = parseOkf(raw);
+			} catch {
+				console.warn('[smartmemory] Note frontmatter is not valid OKF; ingesting as an unconverted note');
+			}
+		}
+		const content = okf?.body ?? stripLeadingFrontmatter(raw);
+		if (!content.trim()) {
+			console.warn('[smartmemory] ingest skipped: note is empty');
+			return { itemId: '', skipped: 'empty' };
+		}
+		const newHash = hashContent(content);
+		const oldHash = this.store.getContentHash(file.path);
+		const existingId = this.knownId(file);
+		// The address and envelope of another memory do not describe this one.
+		const names = okf ? namedMemory(okf, raw, existingId, resourceWorkspace(this.settings)) : 'own';
+		if (okf && names !== 'own') okf = { ...okf, resource: null, smartmemory: {} };
+
+		let itemId: string;
+		let saved: SavedItem | null = null;
+		let adopted = false;
+		if (options.metadataOnly && existingId) {
+			// Metadata-only: PUT update, skip pipeline re-extraction.
+			// MemoriesAPI.update accepts { metadata } directly (deep-merged).
+			await this.ask(() => this.client.memories.update(existingId, {
+				metadata: { source_path: file.path },
+			}));
+			itemId = existingId;
+		} else if (existingId && oldHash === newHash) {
+			// Content unchanged — verify the remote memory still exists before
+			// short-circuiting. Only re-ingest on a true 404; on transient
+			// failures (5xx, network) we re-throw so the caller can retry,
+			// rather than silently creating a duplicate remote memory.
+			const remote = await this.remoteItem(existingId);
+			if (excluded()) return { itemId: '', skipped: 'excluded' };
+			if (remote) {
+				this.emit({ type: 'ingest-complete', path: file.path, itemId: existingId });
+				return { itemId: existingId };
+			}
+			// The note's item is gone from the server. Uploading it again is a
+			// new save of an unmatched note: only when the user asked.
+			if (!options.userInitiated) return this.unmatched(file.path, existingId);
+			saved = await this.saveNote(content, file, okf);
+			itemId = saved?.itemId ?? '';
+		} else if (existingId && oldHash === undefined) {
+			// Adoption (G136). The note already carries an item id (frontmatter
+			// or a restored mapping) but this device never synced it. When the
+			// server holds that item, adopt it by id: record the mapping, the
+			// content baseline and the revision, and make NO ingest call. When
+			// nothing matches, it is an unmatched note and is not uploaded
+			// unless the user asked.
+			const remote = await this.remoteItem(existingId);
+			if (excluded()) return { itemId: '', skipped: 'excluded' };
+			if (remote) {
+				itemId = existingId;
+				adopted = true;
+				if (typeof remote.revision === 'number') saved = { itemId, revision: remote.revision };
+			} else {
+				if (!options.userInitiated) return this.unmatched(file.path, existingId);
+				saved = await this.saveNote(content, file, okf);
+				itemId = saved?.itemId ?? '';
+			}
+		} else {
+			// First time OR content changed. The new text is saved first. The
+			// hosted service finds the item by the path and changes it in place.
+			// Lite answers with a new one, and the older one goes when the new
+			// one is on record (removeReplaced).
+			if (existingId && !options.userInitiated && await this.isMissing(existingId)) {
+				return this.unmatched(file.path, existingId);
+			}
+			if (excluded()) return { itemId: '', skipped: 'excluded' };
+			saved = await this.saveNote(content, file, okf);
+			itemId = saved?.itemId ?? '';
+		}
+		if (!itemId) return { itemId: '', skipped: !this.isLive() ? 'stopped' : this.isGone(file) ? 'deleted' : 'excluded' };
+
+		if (existingId && existingId !== itemId) this.store.replace(existingId);
+		if (this.isGone(file)) {
+			// Its memory stays on the server, as with every deleted note, and out of the lists.
+			// Unless a new note at the same path got it: the hosted service goes by the path.
+			const owner = this.store.getFilePath(itemId);
+			if (!owner || !this.app.vault.getAbstractFileByPath(owner)) this.store.memoryDeleted(itemId, file.path);
+			this.notifyMappingsChanged();
+			return { itemId, skipped: 'deleted' };
+		}
+		this.store.set(file.path, itemId);
+		this.store.setContentHash(file.path, newHash);
+		if (saved) this.store.setRevision(file.path, saved.revision);
+		this.notifyMappingsChanged();
+		// The note is saved in the old workspace, and only its list knows it.
+		if (!this.isLive()) return { itemId, skipped: 'stopped' };
+		if (excluded()) return { itemId: '', skipped: 'excluded' };
+
+		if (names === 'foreign' && !existingId) this.emit({ type: 'foreign-note', path: file.path });
+
+		// Mark before writing so the modify event fired by our own write
+		// is suppressed at the vault-events layer.
+		this.markSelfWrite(file.path);
+		// Always write the ID + sync timestamp; entities/relations come from enrichFile()
+		const writeResult = await writeSmartMemoryFrontmatter(this.app, file, { id: itemId }, this.settings, this.isLive);
+		if (!writeResult.ok) {
+			// Frontmatter write failed (malformed YAML in the note) — surface
+			// to caller. Mapping is still updated so re-running enrichment
+			// can recover when the file is fixed.
+			this.emit({
+				type: 'ingest-error',
+				path: file.path,
+				error: `frontmatter write failed: ${writeResult.error.message}`,
+			});
+		}
+
+		this.emit({ type: 'ingest-complete', path: file.path, itemId });
+
+		if (!options.skipEnrichment) {
+			console.debug(`[smartmemory] kicking off enrichment poll for ${itemId}`);
+			// Fire-and-forget enrichment poll — don't block ingest completion
+			void this.enrichFile(file).catch((err) => {
+				console.error(`[smartmemory] enrichFile threw: ${logReason(err)}`);
+			});
+		} else {
+			console.debug('[smartmemory] enrichment skipped (skipEnrichment=true)');
+		}
+
+		return adopted ? { itemId, adopted } : { itemId };
 	}
 
 	/**
@@ -643,6 +680,12 @@ function stripLeadingFrontmatter(raw: string): string {
 
 function isNotFound(err: unknown): boolean {
 	return (err as { status?: number } | null)?.status === 404;
+}
+
+/** The server answered, with a failure. */
+function isAnswer(err: unknown): boolean {
+	const status = (err as { status?: number } | null)?.status;
+	return typeof status === 'number' && status > 0;
 }
 
 /** The server did not take it. After any other failure it may have it. */

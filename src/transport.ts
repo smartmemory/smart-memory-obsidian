@@ -2,6 +2,12 @@ import { requestUrl, RequestUrlResponse } from 'obsidian';
 import { redact, safeText } from './util/safe-reason';
 
 /**
+ * How long an answer may take. Long, because a local server answers one request
+ * at a time and a save given up too early can leave a second copy there.
+ */
+const ANSWER_LIMIT_MS = 5 * 60_000;
+
+/**
  * Creates a fetch-compatible function backed by Obsidian's requestUrl.
  *
  * Key behaviors:
@@ -10,8 +16,10 @@ import { redact, safeText } from './util/safe-reason';
  *   consumers (like SDK BaseAPI._handleError) can parse status codes and
  *   error bodies through the normal fetch contract
  * - Network-level failures (no status) throw TypeError to match fetch semantics
+ * - a request without an answer in time is given up with an AbortError, the one
+ *   failure the SDK does not try again. What comes later is dropped.
  */
-export function createObsidianFetch(): typeof fetch {
+export function createObsidianFetch(limitMs = ANSWER_LIMIT_MS): typeof fetch {
 	return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
 		const url = input instanceof Request ? input.url : input.toString();
 
@@ -24,7 +32,7 @@ export function createObsidianFetch(): typeof fetch {
 		}
 
 		try {
-			const result = await requestUrl({
+			const result = await inTime(requestUrl({
 				url,
 				method: init?.method || 'GET',
 				headers: init?.headers as Record<string, string>,
@@ -32,7 +40,7 @@ export function createObsidianFetch(): typeof fetch {
 				// Else Obsidian throws an error that has the status only, and the
 				// server's own words are lost.
 				throw: false,
-			});
+			}), limitMs);
 			// If signal aborted while in-flight, surface the abort to the caller
 			// rather than returning the (now-undesired) response.
 			if (signal?.aborted) {
@@ -52,6 +60,17 @@ export function createObsidianFetch(): typeof fetch {
 			throw new TypeError(`Network request failed: ${safeText(failure.message || String(err))}`);
 		}
 	};
+}
+
+/** Obsidian cannot cancel a request, so only the wait for it ends. */
+function inTime<T>(answer: Promise<T>, limitMs: number): Promise<T> {
+	return new Promise<T>((resolve, reject) => {
+		const timer = window.setTimeout(() => {
+			console.warn('[smartmemory] a request got no answer in time, it is given up');
+			reject(new DOMException('No answer in time', 'AbortError'));
+		}, limitMs);
+		void answer.then(resolve, reject).finally(() => { window.clearTimeout(timer); });
+	});
 }
 
 function abortError(signal: AbortSignal): Error {

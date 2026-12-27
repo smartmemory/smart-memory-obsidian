@@ -42,7 +42,9 @@ export function safeText(text: string): string {
  */
 export function logReason(err: unknown): string {
 	const { status, message } = (err ?? {}) as { status?: unknown; message?: unknown };
-	if (typeof status === 'number') {
+	if (isGivenUp(err)) return 'no answer from the server in time';
+	// The SDK gives a request without an answer the status 0.
+	if (typeof status === 'number' && status > 0) {
 		if (status === 401) return 'the API key was not accepted (401)';
 		if (status === 403) return 'refused (403)';
 		if (status === 404) return 'not found (404)';
@@ -53,8 +55,14 @@ export function logReason(err: unknown): string {
 	return 'unexpected error';
 }
 
+/** The wait for an answer was ended (transport.ts). */
+function isGivenUp(err: unknown): boolean {
+	return (err as { name?: unknown } | null)?.name === 'AbortError';
+}
+
 /** The reason of a failure for a notice or a panel. */
 export function safeReason(err: unknown): string {
+	if (isGivenUp(err)) return 'The server did not answer in time. Try again in a few minutes.';
 	const message = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
 	if (/^Network request failed/.test(message)) return 'The server could not be reached. Check your connection and the API URL in settings.';
 	return safeText(message) || 'Unknown error';

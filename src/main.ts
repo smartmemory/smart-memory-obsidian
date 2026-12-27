@@ -321,6 +321,7 @@ export default class SmartMemoryPlugin extends Plugin {
 			settings: this.settings,
 			onMappingsChanged: () => this.saveMappings(),
 			isLive: () => connection.live,
+			onEnd: (fn) => connection.onEnd(fn),
 			onEvent: (event) => {
 				if (!connection.live) return;
 				if (event.type === 'batch-progress') {
