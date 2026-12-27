@@ -767,7 +767,7 @@ export default class SmartMemoryPlugin extends Plugin {
 				succeeded++;
 			} catch (err) {
 				failed++;
-				console.warn(`[smartmemory] delete failed, item ${id}: ${logReason(err)}`);
+				console.warn(`[smartmemory] delete failed: ${logReason(err)}`);
 			}
 		}
 
@@ -851,7 +851,7 @@ export default class SmartMemoryPlugin extends Plugin {
 				if (filePath) this.mappingStore.handleDelete(filePath);
 			} catch (err) {
 				failed++;
-				console.warn(`[smartmemory] empty-purge delete failed, item ${id}: ${logReason(err)}`);
+				console.warn(`[smartmemory] empty-purge delete failed: ${logReason(err)}`);
 			}
 		}
 		await this.saveMappings();
@@ -909,7 +909,7 @@ export default class SmartMemoryPlugin extends Plugin {
 			.map(([k, v]) => `${k}=${v}`)
 			.join(', ');
 		const summary = `total=${total} | ${breakdown} | active-note-mapped-id=${mappedId ?? '(none)'}`;
-		console.debug(`[smartmemory] diagnose-loop: total=${total}, active-note-mapped-id=${mappedId ?? '(none)'}`);
+		console.debug(`[smartmemory] diagnose-loop: total=${total}, active note has a memory: ${mappedId ? 'yes' : 'no'}`);
 		new Notice(`SmartMemory diagnose: ${summary}`, 15000);
 	}
 

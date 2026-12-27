@@ -29,6 +29,8 @@ vi.mock('../src/views/graph-view', () => ({ GRAPH_VIEW_TYPE: 'smartmemory-graph'
 
 const NOTE = 'Orchid/Orchid plan.md';
 const BODY = 'The Orchid paragraph.';
+/** An id is what the header of the note says, so it can be anything. */
+const ID = 'Orchid words https://orchid.example/a';
 const WORDS = 'Rejected "The Orchid paragraph." of Orchid/Orchid plan.md at https://orchid.example/memory';
 const refusal = (status?: number) => Object.assign(new Error(WORDS), status === undefined ? {} : { status, body: WORDS });
 
@@ -101,6 +103,33 @@ describe('saving a note', () => {
 		vault.write(NOTE, BODY, { resource: 'smartmemory://ws-orchid/gone' });
 		await save();
 		expectSafe(/no server item/);
+	});
+
+	it('whose header names a memory in private words', async () => {
+		const { vault, save } = world();
+		vault.write(NOTE, BODY, { resource: `smartmemory://ws-orchid/${encodeURIComponent(ID)}` });
+		await save();
+		expectSafe(/no server item/);
+	});
+
+	it.each([['found', [{ item_id: 'e', content: 'Orchid', link_type: 'CONTAINS_ENTITY' }]], ['not found', []]])('whose id is private, with entities %s', async (_name, neighbors) => {
+		const { server, vault } = world();
+		const file = vault.write(NOTE, BODY);
+		server.items.set(ID, { content: BODY });
+		vault.store.set(NOTE, ID);
+		server.memories.getNeighbors.mockResolvedValue({ neighbors } as any);
+		(vault.service as any).pollDelayMs = 0;
+		await vault.service.enrichFile(file);
+		expectSafe(/enrichment (complete|timed out)/);
+	});
+
+	it('whose new id is private', async () => {
+		const { server, vault, save } = world();
+		vault.write(NOTE, BODY);
+		server.memories.ingest.mockResolvedValueOnce({ item_id: ID, revision: 1 } as any);
+		await save({ skipEnrichment: false });
+		vault.state.live = false;
+		expectSafe(/enrichment/);
 	});
 
 	it.each([
@@ -241,7 +270,7 @@ describe('the running plugin', () => {
 	it.each(['purge-obsidian-origin', 'purge-empty-memories'])('%s, when a memory cannot be removed', async (id) => {
 		server(({ url, method }) => {
 			if (method === 'DELETE') throw refusal(500);
-			return url.includes('/list') ? { items: [{ item_id: 'x', content: id.includes('empty') ? '' : BODY, origin: 'import:obsidian' }], total: 1 } : {};
+			return url.includes('/list') ? { items: [{ item_id: ID, content: id.includes('empty') ? '' : BODY, origin: 'import:obsidian' }], total: 1 } : {};
 		});
 		await command(id);
 		expectSafe(/the server failed \(500\)|unexpected error/);
@@ -249,6 +278,7 @@ describe('the running plugin', () => {
 
 	it('the diagnosis', async () => {
 		server(() => ({ items: [{ item_id: 'x', content: BODY, origin: 'orchid:plan' }], total: 1 }));
+		world.plugin.mappingStore.set(NOTE, ID);
 		await command('diagnose-loop');
 		expectSafe(/diagnose/);
 	});
@@ -263,6 +293,26 @@ describe('the running plugin', () => {
 		await command('autolink-current-note');
 		expect(open).not.toHaveBeenCalled();
 		expectSafe(/auto-?link/i);
+	});
+
+	it.each([
+		['has no text', () => ({ item_id: ID, content: '' })],
+		['cannot be read', () => { throw refusal(500); }],
+	])('Open, when a memory with a private id %s', async (_name, answer) => {
+		server(answer);
+		const done = openMemory(world.plugin, { itemId: ID, content: BODY, title: 'Orchid' } as any);
+		await vi.advanceTimersByTimeAsync(3000);
+		await done;
+		expectSafe(/no text|could not read/);
+	});
+
+	it('Open, when the note cannot be created', async () => {
+		server(() => ({ item_id: ID, content: BODY }));
+		world.app.vault.create = async () => { throw refusal(); };
+		const done = openMemory(world.plugin, { itemId: ID, content: BODY, title: 'Orchid' } as any);
+		await vi.advanceTimersByTimeAsync(3000);
+		await done;
+		expectSafe(/could not create/);
 	});
 
 	it('settings that cannot be written', async () => {

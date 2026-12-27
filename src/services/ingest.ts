@@ -291,7 +291,7 @@ export class IngestService {
 
 	/** A note whose item id matches no server item: nothing is uploaded; the user decides. */
 	private unmatched(path: string, id: string): IngestFileResult {
-		console.warn(`[smartmemory] a note carries an item id no server item matches (${id}); not uploading it until you ingest it yourself`);
+		console.warn('[smartmemory] a note carries an item id no server item matches; not uploading it until you ingest it yourself');
 		this.emit({ type: 'ingest-error', path, error: `unmatched: item ${id} not found on the server; run "Ingest current note" to upload it` });
 		return { itemId: '', skipped: 'unmatched' };
 	}
@@ -448,7 +448,7 @@ export class IngestService {
 		this.emit({ type: 'ingest-complete', path: file.path, itemId });
 
 		if (!options.skipEnrichment) {
-			console.debug(`[smartmemory] kicking off enrichment poll for ${itemId}`);
+			console.debug('[smartmemory] kicking off enrichment poll');
 			// Fire-and-forget enrichment poll — don't block ingest completion
 			void this.enrichFile(file).catch((err) => {
 				console.error(`[smartmemory] enrichFile threw: ${logReason(err)}`);
@@ -480,7 +480,7 @@ export class IngestService {
 		}
 
 		this.emit({ type: 'enrichment-start', path: file.path, itemId });
-		console.debug(`[smartmemory] enrichment polling start ${itemId}`);
+		console.debug('[smartmemory] enrichment polling start');
 
 		// Extracted entities live as graph neighbors (link_type=CONTAINS_ENTITY,
 		// memory_type=entity), NOT as item.entities. The MemoryItem.entities
@@ -522,7 +522,7 @@ export class IngestService {
 				n => (n?.link_type || '').toUpperCase() === 'CONTAINS_ENTITY',
 			);
 
-			console.debug(`[smartmemory] enrichment poll attempt ${attempt + 1} for ${itemId}: ${entityNeighbors.length} entities, ${neighbors.length} neighbors`);
+			console.debug(`[smartmemory] enrichment poll attempt ${attempt + 1}: ${entityNeighbors.length} entities, ${neighbors.length} neighbors`);
 
 			// Pipeline reports done when at least one entity is linked OR when
 			// neighbors are present at all (server may have completed with
@@ -583,7 +583,7 @@ export class IngestService {
 		}
 
 		this.emit({ type: 'enrichment-timeout', path: file.path, itemId });
-		console.warn(`[smartmemory] enrichment timed out — no neighbors returned for ${itemId}`);
+		console.warn('[smartmemory] enrichment timed out — no neighbors returned');
 	}
 
 	async ingestFolder(files: TFile[]): Promise<BatchResult> {

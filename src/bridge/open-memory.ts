@@ -29,7 +29,7 @@ export async function openMemory(plugin: SmartMemoryPlugin, result: Pick<SearchR
 	try {
 		await createNote(plugin, title, item);
 	} catch (err) {
-		console.error(`[smartmemory] could not create a note for memory ${result.itemId}: ${logReason(err)}`);
+		console.error(`[smartmemory] could not create a note for a memory: ${logReason(err)}`);
 		new Notice('SmartMemory: could not create the note.');
 	}
 }
@@ -48,9 +48,9 @@ async function readNow(client: SmartMemoryPlugin['client'], itemId: string): Pro
 	try {
 		const item = await client?.memories.get(itemId);
 		if (item?.item_id === itemId && item.content?.trim()) return { ...item, content: item.content };
-		console.warn(`[smartmemory] the server has no text for memory ${itemId}`);
+		console.warn('[smartmemory] the server has no text for a memory');
 	} catch (err) {
-		console.warn(`[smartmemory] could not read memory ${itemId} again: ${logReason(err)}`);
+		console.warn(`[smartmemory] could not read a memory again: ${logReason(err)}`);
 	}
 	return null;
 }
