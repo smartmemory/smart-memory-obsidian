@@ -199,11 +199,11 @@ describe('without a server', () => {
 		expectSafe(/ingest-file[\s\S]*outside the vault/);
 	});
 
-	it('ends a connection whose listener fails', () => {
+	it('ends a connection whose listener fails', async () => {
 		const connection = new Connection();
 		connection.onEnd(() => { throw refusal(); });
 		connection.end();
-		void connection.guard(fetch)('https://orchid.example/memory/list?q=orchid');
+		await expect(connection.guard(fetch)('https://orchid.example/memory/list?q=orchid')).rejects.toMatchObject({ name: 'AbortError' });
 		expectSafe(/connection/);
 	});
 });
