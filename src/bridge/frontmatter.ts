@@ -199,7 +199,7 @@ function okfConformanceEnabled(settings: SmartMemorySettings): boolean {
 	return settings.okfConformance ?? settings.writeFrontmatterId ?? true;
 }
 
-function smartMemoryExtensionEnabled(settings: SmartMemorySettings): boolean {
+export function smartMemoryExtensionEnabled(settings: SmartMemorySettings): boolean {
 	return settings.writeSmartMemoryExtension ?? settings.writeFrontmatterEnrichment ?? false;
 }
 

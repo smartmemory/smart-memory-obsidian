@@ -178,7 +178,7 @@ function ingestRows(host: SettingsHost): SettingsRow[] {
 function frontmatterRows(host: SettingsHost): SettingsRow[] {
 	return [
 		toggleRow(host, 'Keep notes OKF-conformant', 'Writes native OKF type and resource fields. Resource links each note version to its SmartMemory item and is required for contextual panels and mapping recovery.', 'okfConformance'),
-		toggleRow(host, 'Write SmartMemory OKF extension', 'Adds optional extracted entities and typed graph edges under one nested smartmemory block. Existing unknown extension keys are preserved.', 'writeSmartMemoryExtension'),
+		toggleRow(host, 'Write SmartMemory OKF extension', 'Adds optional extracted entities, typed graph edges and the auto-links you accept under one nested smartmemory block. Existing unknown extension keys are preserved.', 'writeSmartMemoryExtension'),
 	];
 }
 

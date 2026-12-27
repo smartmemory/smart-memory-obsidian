@@ -69,7 +69,7 @@ The API key can also be supplied via the `SMARTMEMORY_API_KEY` environment varia
 | Auto-ingest on save / on create | Send notes by themselves after you edit or create them |
 | Exclude folders | Comma-separated path prefixes (e.g. `templates/, archive/`). A new install starts with `templates/` and your vault's configuration folder. Applies to all note sends and edits, including automatic ingest, recall, suggestions, and startup migration. Case-insensitive, includes subfolders, and accepts either slash style. An entry without a trailing `/` also matches sibling names that start with it (`Private` matches `PrivateArchive/`). Add `/` to match only that folder and its subfolders. |
 | Keep notes OKF-conformant | Writes the `type` and `resource` fields to a note's frontmatter. `resource` ties the note to its memory |
-| Write SmartMemory OKF extension | Also writes the extracted entities and relations, in one `smartmemory` block (off by default) |
+| Write SmartMemory OKF extension | Also writes the extracted entities and relations, and the auto-links you accept, in one `smartmemory` block (off by default). A link to a note that is not saved in SmartMemory yet is not recorded there, and a notice says so |
 | Enable inline suggestions / Suggestion frequency | Related notes while you type (off by default), after a pause of 1, 2 or 5 seconds |
 | Show supersession banner | Warn when a note has been superseded |
 | Default hops / Max nodes | How much the graph pane shows |

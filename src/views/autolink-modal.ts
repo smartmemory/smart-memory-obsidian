@@ -1,6 +1,7 @@
 import { App, Modal, TFile, Notice } from 'obsidian';
 import type { LinkProposal } from '../bridge/wikilinks';
 import { applyLinkInsertions, bodyStart, linkInPlace } from '../bridge/wikilinks';
+import { edgeWorkspace, recordLinks } from '../bridge/link-edges';
 import type SmartMemoryPlugin from '../main';
 import { isPathExcluded } from '../util/exclusions';
 import { noteLink } from '../util/note-link';
@@ -117,7 +118,9 @@ export class AutolinkModal extends Modal {
 		}
 
 		let keepOpen = false;
+		let missing = '';
 		try {
+			const workspace = await edgeWorkspace(this.plugin);
 			// Vault.process reads and writes in one step, so nothing can edit the
 			// note between the check below and our write.
 			let outcome: 'written' | 'changed' | 'excluded' | 'outdated' = 'written';
@@ -141,7 +144,10 @@ export class AutolinkModal extends Modal {
 					outcome = 'outdated';
 					return current;
 				}
-				return applyLinkInsertions(current, accepted, p => this.shown.get(p)!);
+				const linked = applyLinkInsertions(current, accepted, p => this.shown.get(p)!);
+				const recorded = recordLinks(this.plugin, workspace, linked, accepted.map(p => p.target));
+				missing = recorded.missing;
+				return recorded.text;
 			});
 			if ((outcome as string) === 'changed') {
 				new Notice('SmartMemory: note changed since auto-link preview. Aborted to prevent data loss.');
@@ -154,7 +160,7 @@ export class AutolinkModal extends Modal {
 				return;
 			}
 			if ((outcome as string) === 'excluded') return;
-			new Notice(`SmartMemory: inserted ${accepted.length} link${accepted.length === 1 ? '' : 's'}`);
+			new Notice(`SmartMemory: inserted ${accepted.length} link${accepted.length === 1 ? '' : 's'}${missing && `. ${missing}`}`);
 		} catch (err) {
 			// Vault read/modify can fail (file deleted, permissions, sync lock).
 			// Surface it rather than leaking an unhandled rejection.

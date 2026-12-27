@@ -108,7 +108,8 @@ function parseBody(text: string, body: number): Found {
 	const source = text.slice(body);
 	// The parser drops a byte order mark without counting it.
 	const base = body + (source.startsWith('\uFEFF') ? 1 : 0);
-	const events = postprocess(parse({ extensions: [gfmTable()] }).document().write(preprocess()(source, undefined, true)));
+	const tokenizer = parse({ extensions: [gfmTable()] }).document();
+	const events = postprocess(tokenizer.write.call(tokenizer, preprocess()(source, undefined, true)) as Parameters<typeof postprocess>[0]);
 	const around: string[] = [];
 	for (const [kind, token] of events) {
 		if (kind === 'exit') {

@@ -103,10 +103,19 @@ describe('in a vault', () => {
 	let h: Awaited<ReturnType<typeof exclusionVault>>;
 	afterEach(async () => { vi.useRealTimers(); await h.close(); });
 
-	it('auto-link shows and writes the same link, and leaves the header alone', async () => {
+	const edges = 'smartmemory:\n  edges:\n    - type: LINKS_TO\n      target: smartmemory://test-exclusions/goal-1\n';
+	const goals: Array<[string, boolean, string, boolean, string]> = [
+		['off', false, 'Some text.\n', true, ''],
+		['on, the goal known from our list', true, 'Some text.\n', true, edges],
+		['on, the goal known from its header', true, '---\nresource: smartmemory://test-exclusions/goal-1\n---\nText.', false, edges],
+		['on, the goal not saved', true, 'Some text.\n', false, ''],
+		['on, the goal saved in another workspace', true, '---\nresource: smartmemory://elsewhere/goal-1\n---\nText.', false, ''],
+	];
+	it.each(goals)('auto-link shows and writes the same link, recorded in the header by the setting: %s', async (_name, on, goal, mapped, head) => {
 		h = await exclusionVault(false, 'Public/note.md');
-		h.settings.writeSmartMemoryExtension = true;
-		h.app.vault.getMarkdownFiles().push(Object.assign(new TFile(), { path: 'Goal.md', basename: 'Goal' }));
+		h.settings.writeSmartMemoryExtension = on;
+		h.add('Goal.md', goal);
+		if (mapped) h.plugin.mappingStore.set('Goal.md', 'goal-1');
 		const start = h.initial.indexOf('Target');
 		const modal = new AutolinkModal(h.app, h.file, h.initial, [
 			{ start, end: start + 6, matchedText: 'Target', target: 'Goal.md', entityName: 'Goal' },
@@ -115,7 +124,9 @@ describe('in a vault', () => {
 		expect(texts(modal.contentEl, '.smartmemory-autolink-context')).toEqual(['', ' is mentioned in this private …']);
 		expect(texts(modal.contentEl, '.smartmemory-autolink-target')).toEqual(['[[Goal|Target]]']);
 		await (modal as any).applyAndClose();
-		expect(h.read(h.file)).toBe(h.initial.replace('Target', '[[Goal|Target]]'));
+		expect(h.read(h.file)).toBe(h.initial.replace('Target', '[[Goal|Target]]').replace('semantic\n', `semantic\n${head}`));
+		expect(h.writes).toBe(1);
+		expect(/Not recorded.*Goal\.md/.test((Notice as any).lastMessage)).toBe(on && !head);
 	});
 
 	/** Recall or the inline bar with one result, Public/other.md, opened for the note with "Target" selected. */
