@@ -2,9 +2,13 @@ import { App, Modal, MarkdownView, Notice, TFile } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
 import type { SearchResult } from '../services/search';
 import { RECALL_EXCLUDE_ORIGIN_PREFIXES } from '../services/search';
-import { toWikilinkTarget } from '../util/wikilink-path';
+import { insertLink, noteLink } from '../util/note-link';
 import { writeSmartMemoryFrontmatter } from '../bridge/frontmatter';
+import { noteMemoryId } from '../bridge/note-id';
 import { isPathExcluded } from '../util/exclusions';
+
+/** One more is asked for: the open note itself usually comes first and is left out. */
+const RESULTS_SHOWN = 5;
 
 export class RecallModal extends Modal {
 	private plugin: SmartMemoryPlugin;
@@ -39,14 +43,15 @@ export class RecallModal extends Modal {
 		try {
 			const results = await search.search({
 				query: this.query,
-				topK: 5,
+				topK: RESULTS_SHOWN + 1,
 				multiHop: true,
 				excludeOriginPrefixes: RECALL_EXCLUDE_ORIGIN_PREFIXES,
 				dedupeContent: true,
+				leaveOutItemId: this.sourceFile ? noteMemoryId(this.plugin, this.sourceFile) : null,
 			});
 			// Filter empty-content legacy items — see search-view.ts.
-			const visible = results.filter((r) => (r.content || '').trim().length > 0 && !this.targetExcluded(r));
-			this.renderResults(resultsEl, visible);
+			const visible = results.filter((r) => (r.content || '').trim().length > 0 && !this.isSource(r) && !this.targetExcluded(r));
+			this.renderResults(resultsEl, visible.slice(0, RESULTS_SHOWN));
 		} catch (err) {
 			resultsEl.empty();
 			resultsEl.setText(`Search failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -101,16 +106,21 @@ export class RecallModal extends Modal {
 		}
 	}
 
+	/** An older memory of the open note. */
+	private isSource(result: SearchResult): boolean {
+		return !!this.sourceFile && this.plugin.mappingStore.getFilePath(result.itemId) === this.sourceFile.path;
+	}
+
 	/**
-	 * Resolve a SearchResult to a wikilink target. If the memory was ingested
+	 * The link for a SearchResult. If the memory was ingested
 	 * from this vault, link to the actual file. Otherwise fall back to the
 	 * memory's title — Obsidian renders that as an unresolved link the user
 	 * can later create. Either way, "Insert link" never silently fails.
 	 */
-	private wikilinkTarget(result: SearchResult): string {
+	private linkTo(result: SearchResult, sourcePath: string): string {
 		const filePath = this.plugin.mappingStore.getFilePath(result.itemId);
-		if (filePath) return toWikilinkTarget(filePath);
-		return (result.title || 'untitled').replace(/[[\]|]/g, '');
+		if (filePath) return noteLink(this.app, filePath, sourcePath);
+		return `[[${(result.title || 'untitled').replace(/[[\]|]/g, '')}]]`;
 	}
 
 	private targetExcluded(result: SearchResult, notify = false): boolean {
@@ -130,7 +140,7 @@ export class RecallModal extends Modal {
 		}
 		if (view.file && isPathExcluded(view.file.path, this.plugin.settings, 'recall-insert-link', true)) return;
 		if (this.targetExcluded(result, true)) return;
-		view.editor.replaceSelection(`[[${this.wikilinkTarget(result)}]]`);
+		insertLink(view.editor, this.linkTo(result, view.file?.path ?? ''));
 	}
 
 	private async openResult(result: SearchResult): Promise<void> {

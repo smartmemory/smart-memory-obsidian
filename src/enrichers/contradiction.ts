@@ -104,10 +104,16 @@ export class ContradictionBanner {
 		finding: { kind: 'superseded' | 'supersedes'; otherItemId: string; otherSnippet: string }
 	): void {
 		const container = view.containerEl;
+		const otherFile = this.plugin.mappingStore.getFilePath(finding.otherItemId);
+		// A click on the banner can make the note the active pane, which checks
+		// again. The same banner stays then, or the click would be lost.
+		const key = JSON.stringify([itemId, finding.kind, finding.otherItemId, otherFile]);
+		if (container.querySelector<HTMLElement>('.' + BANNER_CLASS)?.dataset.finding === key) return;
 		this.clearBannerOnLeaf(view.leaf);
 
 		const banner = container.createDiv({ cls: BANNER_CLASS });
 		banner.dataset.kind = finding.kind;
+		banner.dataset.finding = key;
 		banner.setAttribute('role', 'status');
 		banner.setAttribute('aria-live', 'polite');
 
@@ -116,7 +122,6 @@ export class ContradictionBanner {
 			: 'This note supersedes an older memory.';
 		banner.createSpan({ cls: 'smartmemory-banner-text', text: message });
 
-		const otherFile = this.plugin.mappingStore.getFilePath(finding.otherItemId);
 		if (otherFile) {
 			const link = banner.createEl('a', {
 				cls: 'smartmemory-banner-link',

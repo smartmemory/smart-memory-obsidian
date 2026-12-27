@@ -5,9 +5,9 @@ import { requestUrl, RequestUrlResponse } from 'obsidian';
  *
  * Key behaviors:
  * - requestUrl bypasses CORS and works in Obsidian's Electron environment
- * - requestUrl THROWS on non-2xx responses; we catch and return a synthetic
- *   non-ok Response so consumers (like SDK BaseAPI._handleError) can parse
- *   status codes and error bodies through the normal fetch contract
+ * - a non-2xx answer comes back as a non-ok Response with its body, so
+ *   consumers (like SDK BaseAPI._handleError) can parse status codes and
+ *   error bodies through the normal fetch contract
  * - Network-level failures (no status) throw TypeError to match fetch semantics
  */
 export function createObsidianFetch(): typeof fetch {
@@ -28,6 +28,9 @@ export function createObsidianFetch(): typeof fetch {
 				method: init?.method || 'GET',
 				headers: init?.headers as Record<string, string>,
 				body: typeof init?.body === 'string' ? init.body : undefined,
+				// Else Obsidian throws an error that has the status only, and the
+				// server's own words are lost.
+				throw: false,
 			});
 			// If signal aborted while in-flight, surface the abort to the caller
 			// rather than returning the (now-undesired) response.
@@ -38,7 +41,7 @@ export function createObsidianFetch(): typeof fetch {
 		} catch (err) {
 			const failure = (err ?? {}) as { name?: string; status?: unknown; message?: string };
 			if (failure.name === 'AbortError') throw err;
-			// requestUrl throws on non-2xx — convert to synthetic Response so
+			// An error that carries a status is an answer too: convert it, so
 			// BaseAPI._handleError can parse status + body normally
 			if (typeof failure.status === 'number') {
 				return toFetchResponse(err as RequestUrlResponse, url);
@@ -56,15 +59,31 @@ function abortError(signal: AbortSignal): Error {
 	return reason;
 }
 
+function originOf(url: string): string {
+	try {
+		return new URL(url).origin;
+	} catch {
+		return url;
+	}
+}
+
 /** One clear message when a reply is not JSON (wrong port, wrong URL, a non-SmartMemory server). */
 export function notSmartMemoryMessage(url: string): string {
-	let origin = url;
-	try {
-		origin = new URL(url).origin;
-	} catch {
-		// keep the raw string
-	}
-	return `Not a SmartMemory server at ${origin}. Check the API URL in settings.`;
+	return `Not a SmartMemory server at ${originOf(url)}. Check the API URL in settings.`;
+}
+
+/**
+ * What a failed request without a readable reason means. A refusal or an outage
+ * often comes from a proxy in front of the right server, with a web page or no
+ * text at all, so only the other failures point at the address.
+ */
+function failureMessage(status: number, url: string): string {
+	const server = `The server at ${originOf(url)}`;
+	if (status === 401) return `${server} did not accept the API key (HTTP 401). Check the API key in settings.`;
+	if (status === 403) return `${server} refused the request (HTTP 403). Check the API key and the workspace in settings.`;
+	if (status === 429) return `${server} is getting too many requests (HTTP 429). Try again in a minute.`;
+	if (status >= 500) return `${server} could not answer (HTTP ${status}). Try again in a few minutes.`;
+	return notSmartMemoryMessage(url);
 }
 
 function isJsonBody(body: string): boolean {
@@ -102,7 +121,7 @@ function toFetchResponse(result: RequestUrlResponse, url: string): Response {
 	// A declared text/plain body is a genuine server reply (FastAPI answers a
 	// crash with 500 text/plain "Internal Server Error"), so it keeps its own
 	// text; only a foreign body (HTML, undeclared, declared-JSON that does not
-	// parse, empty) gets the wrong-URL message.
+	// parse, empty) gets a message by status.
 	const nonJsonFailure = !ok && !isJsonBody(body);
 	const plainFailure = nonJsonFailure && isPlainTextError(headers, body);
 	const notJsonFailure = nonJsonFailure && !plainFailure;
@@ -120,13 +139,13 @@ function toFetchResponse(result: RequestUrlResponse, url: string): Response {
 				return parsed ?? (JSON.parse(body) as unknown);
 			} catch (err) {
 				if (err instanceof SyntaxError) {
-					throw new Error(notSmartMemoryMessage(url));
+					throw new Error(ok ? notSmartMemoryMessage(url) : failureMessage(result.status, url));
 				}
 				throw err;
 			}
 		},
 		text: async () => {
-			if (notJsonFailure) return notSmartMemoryMessage(url);
+			if (notJsonFailure) return failureMessage(result.status, url);
 			if (plainFailure) return plainTextMessage(result.status, body);
 			return body;
 		},

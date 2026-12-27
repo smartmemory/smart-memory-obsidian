@@ -13,7 +13,7 @@
 
 export interface EntityCandidate {
 	name: string;
-	target: string; // path or alias to link to
+	target: string; // vault path of the note to link to
 }
 
 export interface LinkProposal {
@@ -29,6 +29,11 @@ export interface OkfTypedEdge {
 	target: string;
 }
 
+/** Where the note's own text starts: after the YAML header, 0 when there is none. */
+export function bodyStart(text: string): number {
+	return text.match(/^---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/)?.[0].length ?? 0;
+}
+
 /**
  * Compute regions of `text` that must NOT receive link insertions.
  * Returns sorted, non-overlapping [start, end) ranges.
@@ -37,12 +42,8 @@ function findExcludedRegions(text: string): Array<[number, number]> {
 	const regions: Array<[number, number]> = [];
 
 	// YAML frontmatter at start of document: --- ... ---
-	if (text.startsWith('---\n')) {
-		const closingIndex = text.indexOf('\n---', 4);
-		if (closingIndex !== -1) {
-			regions.push([0, closingIndex + 4]);
-		}
-	}
+	const body = bodyStart(text);
+	if (body > 0) regions.push([0, body]);
 
 	// Fenced code blocks (```...``` or ~~~...~~~)
 	const fenceRe = /(^|\n)(```|~~~)[\s\S]*?\n\2/g;
@@ -171,23 +172,37 @@ function deconflict(sorted: LinkProposal[]): LinkProposal[] {
 	return out;
 }
 
-/**
- * Apply accepted proposals back-to-front so earlier offsets remain valid.
- */
-export function applyLinkInsertions(text: string, proposals: LinkProposal[]): string {
-	if (proposals.length === 0) return text;
+const TABLE_DELIMITER = /^[ \t>]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t\r]*$/;
 
-	const sorted = [...proposals].sort((a, b) => b.start - a.start);
-	let result = text;
-	for (const p of sorted) {
-		const target = p.target.split('/').map(encodeURIComponent).join('/');
-		const linkText = `[${p.matchedText}](${target})`;
-		result = result.slice(0, p.start) + linkText + result.slice(p.end);
+/** True when `pos` is in a row of a Markdown table, where a plain | starts the next cell. */
+function isInTable(text: string, pos: number): boolean {
+	const lines = text.split('\n');
+	const row = text.slice(0, pos).split('\n').length - 1;
+	const isDelimiter = (line: string | undefined): boolean => !!line?.includes('|') && TABLE_DELIMITER.test(line);
+	if (isDelimiter(lines[row + 1])) return true;
+	for (let i = row; i >= 0 && lines[i].trim() !== ''; i--) {
+		if (isDelimiter(lines[i])) return true;
 	}
-	return result;
+	return false;
 }
 
-/** Typed mirror for generic OKF markdown links. */
-export function typedEdgesFromLinkProposals(proposals: LinkProposal[]): OkfTypedEdge[] {
-	return proposals.map(proposal => ({ type: 'LINKS_TO', target: proposal.target }));
+/** The link as it has to stand at `pos`: in a table the | of a wikilink is escaped. */
+export function linkInPlace(text: string, pos: number, link: string): string {
+	return link.includes('|') && isInTable(text, pos) ? link.replace(/\|/g, '\\|') : link;
+}
+
+/**
+ * Apply accepted proposals back-to-front so earlier offsets remain valid.
+ * `linkFor` gives the finished link for a proposal.
+ */
+export function applyLinkInsertions(
+	text: string,
+	proposals: LinkProposal[],
+	linkFor: (proposal: LinkProposal) => string,
+): string {
+	let result = text;
+	for (const p of [...proposals].sort((a, b) => b.start - a.start)) {
+		result = result.slice(0, p.start) + linkFor(p) + result.slice(p.end);
+	}
+	return result;
 }

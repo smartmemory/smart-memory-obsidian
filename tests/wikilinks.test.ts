@@ -2,10 +2,10 @@ import { describe, it, expect } from 'vitest';
 import {
 	findEntityMentions,
 	applyLinkInsertions,
-	typedEdgesFromLinkProposals,
+	bodyStart,
+	linkInPlace,
 	LinkProposal,
 } from '../src/bridge/wikilinks';
-import { toMarkdownLinkTarget } from '../src/util/wikilink-path';
 
 describe('findEntityMentions', () => {
 	it('finds whole-word matches in prose', () => {
@@ -160,75 +160,54 @@ describe('findEntityMentions word starts', () => {
 	});
 });
 
-describe('applyLinkInsertions', () => {
-	it('wraps the matched text in a standard markdown link', () => {
-		const text = 'Isaac Asimov wrote books.';
-		const proposals: LinkProposal[] = [
-			{
-				entityName: 'Isaac Asimov',
-				matchedText: 'Isaac Asimov',
-				target: 'people/asimov',
-				start: 0,
-				end: 12,
-			},
-		];
-		const result = applyLinkInsertions(text, proposals);
-		expect(result).toBe('[Isaac Asimov](people/asimov) wrote books.');
+describe('bodyStart', () => {
+	it.each([
+		['no header', 'Text\n---\nmore', ''],
+		['a header', '---\na: 1\n---\nText', '---\na: 1\n---\n'],
+		['Windows line ends', '---\r\na: 1\r\n---\r\nText', '---\r\na: 1\r\n---\r\n'],
+		['an empty header', '---\n---\nText', '---\n---\n'],
+		['spaces after the marks', '--- \na: 1\n---  \nText', '--- \na: 1\n---  \n'],
+		['a longer rule inside', '---\na: 1\n----\nb: 2\n---\nText', '---\na: 1\n----\nb: 2\n---\n'],
+		['a header that never ends', '---\na: 1\nText', ''],
+	])('%s', (_name, text, header) => {
+		expect(bodyStart(text)).toBe(header.length);
 	});
 
-	it('preserves casing of the matched text via display alias', () => {
-		const text = 'asimov wrote books.';
-		const proposals: LinkProposal[] = [
-			{
-				entityName: 'Asimov',
-				matchedText: 'asimov',
-				target: 'asimov',
-				start: 0,
-				end: 6,
-			},
-		];
-		const result = applyLinkInsertions(text, proposals);
-		expect(result).toBe('[asimov](asimov) wrote books.');
-	});
-
-	it('applies multiple insertions correctly (back-to-front)', () => {
-		const text = 'A wrote about B.';
-		const proposals: LinkProposal[] = [
-			{ entityName: 'A', matchedText: 'A', target: 'a', start: 0, end: 1 },
-			{ entityName: 'B', matchedText: 'B', target: 'b', start: 14, end: 15 },
-		];
-		const result = applyLinkInsertions(text, proposals);
-		expect(result).toBe('[A](a) wrote about [B](b).');
-	});
-
-	it('returns unchanged text when no proposals are accepted', () => {
-		expect(applyLinkInsertions('abc', [])).toBe('abc');
-	});
-
-	it('percent-encodes markdown link targets', () => {
-		const proposal: LinkProposal = {
-			entityName: 'New York', matchedText: 'New York', target: 'places/New York', start: 0, end: 8,
-		};
-		expect(applyLinkInsertions('New York', [proposal])).toBe('[New York](places/New%20York)');
-	});
-
-	it('mirrors accepted links as typed OKF edges', () => {
-		const proposal: LinkProposal = {
-			entityName: 'Asimov', matchedText: 'Asimov', target: 'people/asimov', start: 0, end: 6,
-		};
-		expect(typedEdgesFromLinkProposals([proposal])).toEqual([
-			{ type: 'LINKS_TO', target: 'people/asimov' },
-		]);
+	it('proposes no link inside a header with Windows line ends', () => {
+		const text = '---\r\ntitle: Ada Lovelace\r\n---\r\nAda Lovelace wrote.';
+		const found = findEntityMentions(text, [{ name: 'Ada Lovelace', target: 'Ada.md' }]);
+		expect(found.map(p => p.start)).toEqual([text.lastIndexOf('Ada')]);
 	});
 });
 
-describe('toMarkdownLinkTarget', () => {
-	it('resolves a vault file relative to a nested source note', () => {
-		expect(toMarkdownLinkTarget('people/Isaac Asimov.md', 'projects/books/notes.md'))
-			.toBe('../../people/Isaac Asimov.md');
+describe('applyLinkInsertions', () => {
+	const at = (text: string, word: string): LinkProposal => (
+		{ entityName: word, matchedText: word, target: `${word}.md`, start: text.indexOf(word), end: text.indexOf(word) + word.length }
+	);
+
+	it('puts every link in its place', () => {
+		const text = 'A wrote about B.';
+		expect(applyLinkInsertions(text, [at(text, 'A'), at(text, 'B')], p => `[[${p.matchedText}]]`))
+			.toBe('[[A]] wrote about [[B]].');
 	});
 
-	it('preserves valid filename characters for later percent-encoding', () => {
-		expect(toMarkdownLinkTarget('notes/C# ^draft.md', 'notes/source.md')).toBe('C# ^draft.md');
+	it('returns unchanged text when no proposals are accepted', () => {
+		expect(applyLinkInsertions('abc', [], () => 'x')).toBe('abc');
+	});
+});
+
+describe('linkInPlace', () => {
+	const table = 'Intro a | b\n\n| Who | What |\n| --- | :-: |\n| Ada | code |\n\nAfter Ada | x';
+	it.each([
+		['before the table', table.indexOf('Intro'), false],
+		['the head row', table.indexOf('Who'), true],
+		['a body row', table.indexOf('| Ada') + 2, true],
+		['after the table', table.lastIndexOf('Ada'), false],
+	])('escapes the bar of a wikilink only in a table: %s', (_name, pos, escaped) => {
+		expect(linkInPlace(table, pos, '[[Ada Lovelace|Ada]]')).toBe(escaped ? '[[Ada Lovelace\\|Ada]]' : '[[Ada Lovelace|Ada]]');
+	});
+
+	it('does not take a rule or a heading underline for a table', () => {
+		expect(linkInPlace('Ada\n---\nmore', 0, '[[X|Ada]]')).toBe('[[X|Ada]]');
 	});
 });

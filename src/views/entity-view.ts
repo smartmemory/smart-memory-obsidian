@@ -16,6 +16,8 @@ export class EntityView extends ItemView {
 	/** Increments on every refresh; in-flight fetches whose seq doesn't match
 	 *  are discarded to prevent stale renders from rapid leaf changes. */
 	private refreshSeq = 0;
+	/** The names of `currentFile` are on the screen. */
+	private shown = false;
 
 	constructor(leaf: WorkspaceLeaf, plugin: SmartMemoryPlugin) {
 		super(leaf);
@@ -33,11 +35,23 @@ export class EntityView extends ItemView {
 		await this.refresh();
 	}
 
+	/**
+	 * Follow the active note. A click into this panel makes the panel the active
+	 * pane too, and drawing it again then would take the clicked name away
+	 * before the click arrives.
+	 */
+	activePaneChanged(leaf: WorkspaceLeaf | null): void {
+		const sameNote = this.plugin.app.workspace.getActiveFile()?.path === this.currentFile?.path;
+		if (leaf?.view === this && this.shown && sameNote) return;
+		void this.refresh();
+	}
+
 	async refresh(file?: TFile | null): Promise<void> {
 		const root = this.rootEl;
 		if (!root) return;
 		const seq = ++this.refreshSeq;
 		root.empty();
+		this.shown = false;
 
 		const target = file ?? this.plugin.app.workspace.getActiveFile();
 		this.currentFile = target ?? null;
@@ -108,6 +122,7 @@ export class EntityView extends ItemView {
 				return;
 			}
 
+			this.shown = true;
 			const chips = root.createDiv({ cls: 'smartmemory-entity-chips' });
 			for (const entity of entities) {
 				if (!entity?.name) continue;

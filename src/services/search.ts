@@ -15,6 +15,9 @@ export interface SearchOptions {
 	 *  an earlier result. Server-side dedupe is by item_id only, so the
 	 *  same content can land twice with different IDs. */
 	dedupeContent?: boolean;
+	/** The memory of the note the user is in. It is left out, and with
+	 *  `dedupeContent` so is every copy of it, wherever it ranks. */
+	leaveOutItemId?: string | null;
 }
 
 /**
@@ -76,6 +79,11 @@ export class SearchService {
 		// duplicates. Cheap and correct regardless of upstream behavior.
 		const seen = new Set<string>();
 		const seenContent = new Set<string>();
+		if (opts.leaveOutItemId) {
+			seen.add(opts.leaveOutItemId);
+			const own = results.find((item) => item.item_id === opts.leaveOutItemId);
+			if (own && contentKey(own)) seenContent.add(contentKey(own));
+		}
 		const excludePrefixes = opts.excludeOriginPrefixes ?? [];
 		return results
 			.filter((item) => {
@@ -90,7 +98,7 @@ export class SearchService {
 				if (seen.has(id)) return false;
 				seen.add(id);
 				if (opts.dedupeContent) {
-					const key = (item.content || '').trim();
+					const key = contentKey(item);
 					if (key && seenContent.has(key)) return false;
 					if (key) seenContent.add(key);
 				}
@@ -98,6 +106,10 @@ export class SearchService {
 			})
 			.map(toSearchResult);
 	}
+}
+
+function contentKey(item: MemoryItem): string {
+	return (item.content || '').trim();
 }
 
 function toSearchResult(item: MemoryItem): SearchResult {

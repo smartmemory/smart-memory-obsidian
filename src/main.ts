@@ -170,10 +170,10 @@ export default class SmartMemoryPlugin extends Plugin {
 
 		// Refresh side views when active note changes
 		this.registerEvent(
-			this.app.workspace.on('active-leaf-change', () => {
+			this.app.workspace.on('active-leaf-change', (active) => {
 				for (const leaf of this.app.workspace.getLeavesOfType(ENTITY_VIEW_TYPE)) {
 					const view = leaf.view;
-					if (view instanceof EntityView) void view.refresh();
+					if (view instanceof EntityView) view.activePaneChanged(active);
 				}
 			})
 		);

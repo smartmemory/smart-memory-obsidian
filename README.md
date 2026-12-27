@@ -10,7 +10,7 @@ Bring [SmartMemory](https://smartmemory.ai)'s entity extraction, knowledge graph
 - **Search & Recall:** multi-hop semantic search across your whole vault from a sidebar pane or a floating recall modal (assign it a hotkey in Settings → Hotkeys).
 - **Entity backlinks:** auto-extracted entities become clickable chips that find every note referencing the same person, project, or concept.
 - **Knowledge graph pane:** the graph of your workspace, notes and entities together, up to the node limit you set.
-- **Auto-link:** propose `[[wikilinks]]` for entity mentions. Preview-and-accept never modifies code blocks, frontmatter, or existing links.
+- **Auto-link:** propose `[[wikilinks]]` for entity mentions, or Markdown links if your vault is set to them (Settings → Files and links). The preview shows each link as it will be written. Code blocks, frontmatter and existing links are never modified.
 - **Inline suggestions:** debounced "Related: [[Note A]], [[Note B]]" widget while you type (opt-in).
 - **Contradiction banner:** when a memory has been superseded server-side, you see it inline with a "View derivation history" button.
 
@@ -18,7 +18,7 @@ Bring [SmartMemory](https://smartmemory.ai)'s entity extraction, knowledge graph
 
 ### From the Obsidian Community directory
 
-SmartMemory is not in Obsidian's Community directory yet. Use BRAT or a manual install until it is. Once it is listed, open Settings → Community plugins → Browse, search for "SmartMemory", then select Install and Enable.
+Open Settings → Community plugins → Browse, search for "SmartMemory", then select Install and Enable.
 
 ### Via BRAT
 

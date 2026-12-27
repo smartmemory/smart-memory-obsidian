@@ -161,7 +161,7 @@ it.each(['autolink candidates', 'autolink preview', 'recall', 'recall unmapped t
 		} else if (surface === 'autolink preview') {
 			const preview = new AutolinkModal(h.app, h.file, h.initial, [{
 				start: h.initial.indexOf('Target'), end: h.initial.indexOf('Target') + 6,
-				matchedText: 'Target', target: '../Private/Target.md', entityName: 'Target',
+				matchedText: 'Target', target: 'Private/Target.md', entityName: 'Target',
 			}], h.plugin);
 			await (preview as any).applyAndClose();
 		} else if (surface.startsWith('recall')) {

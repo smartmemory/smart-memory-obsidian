@@ -4,7 +4,6 @@ import type SmartMemoryPlugin from '../main';
 import { findEntityMentions, EntityCandidate } from '../bridge/wikilinks';
 import { AutolinkModal } from '../views/autolink-modal';
 import { readSmartMemoryId } from '../bridge/frontmatter';
-import { toMarkdownLinkTarget } from '../util/wikilink-path';
 import { entityNeighbors } from '../bridge/entity-edges';
 import { isPathExcluded } from '../util/exclusions';
 import { resourceWorkspace } from '../bridge/resource-workspace';
@@ -92,7 +91,7 @@ export function registerAutolinkCommand(plugin: SmartMemoryPlugin): void {
 				if (!target) continue;
 				// Don't propose linking to the same note we're editing
 				if (target === file.path) continue;
-				candidates.push({ name: entity.name, target: toMarkdownLinkTarget(target, file.path) });
+				candidates.push({ name: entity.name, target });
 			}
 
 			if (candidates.length === 0) {

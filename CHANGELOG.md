@@ -2,6 +2,19 @@
 
 All notable changes to the SmartMemory Obsidian plugin are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## Unreleased
+
+Fixes found while preparing the plugin's film (OBSIDIAN-DEMO-FILM-1).
+
+### Fixed
+- **"Insert link" no longer replaces the text you selected.** In Recall and in the inline suggestions the link goes after the selected text, which stays and stays selected. One undo takes the link out again.
+- **The first click in a side panel works.** Coming from a note, the first click on a name in Entities, or on a row or button in the Decisions, Lineage and Supersessions panels, only redrew the panel. The banner about a superseded note keeps a click too.
+- **Auto-link writes `[[wikilinks]]`, as the README says,** or Markdown links if the vault is set to them. The same goes for "Insert link". The preview shows the finished link, and only the note's own text around it. Links in a table do not break the table.
+- **Auto-link leaves the frontmatter alone.** It used to add a `smartmemory.edges` list there. It also recognizes frontmatter with Windows line ends now.
+- **Recall leaves out the note you are in** and shows five others. Inline suggestions also know a note by the memory id in its frontmatter.
+- **A refused request says what happened.** An answer such as 403 or 503 shows the server's own reason, or that the server refused or could not answer. It was reported as a wrong API URL. A really wrong address still is.
+- **Search says "Searching..." until the answer is there,** no longer "No results". An emptied search field shows nothing.
+
 ## 2.0.11 - 2026-12-26
 
 Fixes what the Obsidian community directory's review of 2.0.10 found (OBSIDIAN-PLUGIN-CURRENT-1). Nothing changes for users.

@@ -78,7 +78,7 @@ export async function exclusionVault(excluded: boolean, path = 'Private/note.md'
 	const view: any = Object.assign(new MarkdownView(), {
 		file, containerEl: document.createElement('div'),
 		editor: {
-			getSelection: () => '', getValue: () => read(file), getCursor: () => ({ line: 4, ch: 0 }),
+			getSelection: () => '', somethingSelected: () => false, posToOffset: () => 0, getValue: () => read(file), getCursor: () => ({ line: 4, ch: 0 }),
 			replaceSelection: (text: string) => { writes++; put(file.path, read(file) + text); },
 		},
 	});
@@ -105,7 +105,9 @@ export async function exclusionVault(excluded: boolean, path = 'Private/note.md'
 			},
 		},
 		metadataCache: { getFileCache: (f: TFile) => ({ frontmatter: frontmatter(f) }) },
-		fileManager: { processFrontMatter: async (f: TFile, fn: any) => {
+		fileManager: { generateMarkdownLink: (f: TFile, _source: string, _sub?: string, text?: string) =>
+			`[[${f.path.replace(/\.md$/, '')}${text ? `|${text}` : ''}]]`,
+		processFrontMatter: async (f: TFile, fn: any) => {
 			const fm = frontmatter(f);
 			fn(fm);
 			writes++;

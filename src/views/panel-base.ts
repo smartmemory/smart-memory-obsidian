@@ -28,6 +28,8 @@ export abstract class SmartMemoryPanelBase extends ItemView {
 	protected currentFile: TFile | null = null;
 	/** Increments on every refresh; stale fetches drop by comparing. */
 	protected refreshSeq = 0;
+	/** The answer for `currentFile`, or its error with the Retry button, is on the screen. */
+	private shown = false;
 
 	constructor(leaf: WorkspaceLeaf, plugin: SmartMemoryPlugin) {
 		super(leaf);
@@ -64,10 +66,21 @@ export abstract class SmartMemoryPanelBase extends ItemView {
 		this.rootEl.addClass(this.rootClass());
 
 		this.registerEvent(
-			this.plugin.app.workspace.on('active-leaf-change', () => void this.refresh()),
+			this.plugin.app.workspace.on('active-leaf-change', (leaf) => this.activePaneChanged(leaf)),
 		);
 
 		await this.refresh();
+	}
+
+	/**
+	 * Follow the active note. A click into this panel makes the panel the active
+	 * pane too, and drawing it again then would take the clicked link or button
+	 * away before the click arrives.
+	 */
+	private activePaneChanged(leaf: WorkspaceLeaf | null): void {
+		const sameNote = this.plugin.app.workspace.getActiveFile()?.path === this.currentFile?.path;
+		if (leaf?.view === this && this.shown && sameNote) return;
+		void this.refresh();
 	}
 
 	/** Force a re-render. Optionally pass a specific file (defaults to active). */
@@ -76,6 +89,7 @@ export abstract class SmartMemoryPanelBase extends ItemView {
 		if (!root) return;
 		const seq = ++this.refreshSeq;
 		root.empty();
+		this.shown = false;
 
 		const target = file ?? this.plugin.app.workspace.getActiveFile();
 		this.currentFile = target ?? null;
@@ -117,9 +131,11 @@ export abstract class SmartMemoryPanelBase extends ItemView {
 
 		try {
 			await this.render(root, itemId, seq);
+			if (seq === this.refreshSeq) this.shown = true;
 		} catch (err) {
 			if (seq !== this.refreshSeq) return;
 			this.renderError(root, err);
+			this.shown = true;
 		}
 	}
 

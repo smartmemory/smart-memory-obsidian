@@ -1,9 +1,9 @@
 import { App, Modal, TFile, Notice } from 'obsidian';
 import type { LinkProposal } from '../bridge/wikilinks';
-import { applyLinkInsertions, typedEdgesFromLinkProposals } from '../bridge/wikilinks';
-import { edgeKey, isMapping, type Frontmatter } from '../bridge/frontmatter';
+import { applyLinkInsertions, bodyStart, linkInPlace } from '../bridge/wikilinks';
 import type SmartMemoryPlugin from '../main';
 import { isPathExcluded } from '../util/exclusions';
+import { noteLink } from '../util/note-link';
 
 export class AutolinkModal extends Modal {
 	private file: TFile;
@@ -72,14 +72,23 @@ export class AutolinkModal extends Modal {
 
 		const preview = row.createDiv({ cls: 'smartmemory-autolink-preview' });
 
-		const before = this.originalText.slice(Math.max(0, p.start - 30), p.start);
-		const after = this.originalText.slice(p.end, p.end + 30);
+		// Only the note's own text around the match, never its header.
+		const body = bodyStart(this.originalText);
+		const from = Math.max(body, p.start - 30);
+		const to = p.end + 30;
+		const before = (from > body ? '…' : '') + this.originalText.slice(from, p.start);
+		const after = this.originalText.slice(p.end, to) + (to < this.originalText.length ? '…' : '');
 
-		preview.createSpan({ cls: 'smartmemory-autolink-context', text: '…' + before });
+		preview.createSpan({ cls: 'smartmemory-autolink-context', text: before });
 		preview.createSpan({ cls: 'smartmemory-autolink-match', text: p.matchedText });
 		preview.createSpan({ cls: 'smartmemory-autolink-arrow', text: ' → ' });
-		preview.createSpan({ cls: 'smartmemory-autolink-target', text: `[${p.matchedText}](${p.target})` });
-		preview.createSpan({ cls: 'smartmemory-autolink-context', text: after + '…' });
+		preview.createSpan({ cls: 'smartmemory-autolink-target', text: this.linkFor(p) });
+		preview.createSpan({ cls: 'smartmemory-autolink-context', text: after });
+	}
+
+	/** What the preview shows is what is written. */
+	private linkFor(p: LinkProposal): string {
+		return linkInPlace(this.originalText, p.start, noteLink(this.app, p.target, this.file.path, p.matchedText));
 	}
 
 	private async applyAndClose(): Promise<void> {
@@ -106,51 +115,19 @@ export class AutolinkModal extends Modal {
 					outcome = 'changed';
 					return current;
 				}
-				// Targets are relative Markdown paths. Resolve them against the source
-				// directory before checking current settings, including after the read.
-				const directory = this.file.path.split('/').slice(0, -1).join('/');
-				accepted = accepted.filter(p => !isPathExcluded(`${directory}/${p.target}`, this.plugin.settings, 'autolink-target', true));
+				// Check current settings, they can change while the preview is open.
+				accepted = accepted.filter(p => !isPathExcluded(p.target, this.plugin.settings, 'autolink-target', true));
 				if (accepted.length === 0 || isPathExcluded(this.file.path, this.plugin.settings, 'autolink-apply', true)) {
 					outcome = 'excluded';
 					return current;
 				}
-				return applyLinkInsertions(current, accepted);
+				return applyLinkInsertions(current, accepted, p => this.linkFor(p));
 			});
 			if ((outcome as string) === 'changed') {
 				new Notice('SmartMemory: note changed since auto-link preview. Aborted to prevent data loss.');
 				return;
 			}
 			if ((outcome as string) === 'excluded') return;
-			if (isPathExcluded(this.file.path, this.plugin.settings, 'autolink-apply', true)) return;
-			const newEdges = typedEdgesFromLinkProposals(accepted);
-			try {
-				await this.app.fileManager.processFrontMatter(this.file, (fm: Frontmatter) => {
-					if (fm.smartmemory === undefined) fm.smartmemory = {};
-					const extension = fm.smartmemory;
-					if (!isMapping(extension)) {
-						console.warn('[smartmemory] Rejecting invalid OKF smartmemory extension: expected a mapping', extension);
-						throw new Error('OKF smartmemory extension must be a mapping');
-					}
-					if (extension.edges !== undefined && !Array.isArray(extension.edges)) {
-						console.warn('[smartmemory] Rejecting invalid OKF smartmemory.edges: expected an array', extension.edges);
-						throw new Error('OKF smartmemory.edges must be an array');
-					}
-					const edges: unknown[] = [...((extension.edges ?? []) as unknown[])];
-					const seen = new Set(edges.map(edgeKey));
-					for (const edge of newEdges) {
-						const key = edgeKey(edge);
-						if (!seen.has(key)) edges.push(edge);
-						seen.add(key);
-					}
-					extension.edges = edges;
-				});
-			} catch (err) {
-				console.warn(
-					'[smartmemory] Auto-link edge writeback failed after inserting links; typed edges may be missing',
-					err,
-				);
-				throw err;
-			}
 			new Notice(`SmartMemory: inserted ${accepted.length} link${accepted.length === 1 ? '' : 's'}`);
 		} catch (err) {
 			// Vault read/modify can fail (file deleted, permissions, sync lock).

@@ -2,7 +2,8 @@ import { MarkdownView } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
 import type { SearchResult } from '../services/search';
 import { SuggestionEngine } from '../services/suggestions';
-import { toWikilinkTarget } from '../util/wikilink-path';
+import { insertLink, noteLink } from '../util/note-link';
+import { noteMemoryId } from '../bridge/note-id';
 import { isPathExcluded } from '../util/exclusions';
 
 const WIDGET_CLASS = 'smartmemory-suggestion-widget';
@@ -83,9 +84,7 @@ export class InlineSuggestions {
 		if (!view) return;
 
 		// Filter out the current note's own memory
-		const currentItemId = view.file
-			? this.plugin.mappingStore.getMemoryId(view.file.path)
-			: null;
+		const currentItemId = view.file ? noteMemoryId(this.plugin, view.file) : null;
 		const filtered = results.filter(r => {
 			const path = this.plugin.mappingStore.getFilePath(r.itemId);
 			return r.itemId !== currentItemId && (!path || !isPathExcluded(path, this.plugin.settings, 'suggestion-link-target'));
@@ -108,8 +107,7 @@ export class InlineSuggestions {
 				if (!currentPath) return;
 				if (isPathExcluded(currentPath, this.plugin.settings, 'suggestion-link-target', true)) return;
 				if (view.file && isPathExcluded(view.file.path, this.plugin.settings, 'suggestion-insert-link', true)) return;
-				const target = toWikilinkTarget(currentPath);
-				view.editor.replaceSelection(`[[${target}]]`);
+				insertLink(view.editor, noteLink(this.plugin.app, currentPath, view.file?.path ?? ''));
 				this.clearWidget();
 			});
 		});

@@ -13,6 +13,8 @@ import { requestUrl } from 'obsidian';
 
 const MONGO_TEXT = 'It looks like you are trying to access MongoDB over HTTP on the native driver port.';
 const CLEAR = 'Not a SmartMemory server at http://127.0.0.1:9014. Check the API URL in settings.';
+const DOWN = (status: number) => `The server at http://127.0.0.1:9014 could not answer (HTTP ${status}). Try again in a few minutes.`;
+const REFUSED = 'The server at http://127.0.0.1:9014 refused the request (HTTP 403). Check the API key and the workspace in settings.';
 
 /** Mimics Obsidian's requestUrl result, where `json` is a lazy getter that throws on non-JSON text. */
 function obsidianResult(status: number, text: string) {
@@ -28,11 +30,11 @@ function obsidianResult(status: number, text: string) {
 }
 
 // One row per class member. Row 1 is red on 0.2.18 (raw "Unexpected token 'I'" error).
-const rows: Array<{ name: string; status: number; text: string; expect: 'ok' | 'clear'; value?: unknown }> = [
+const rows: Array<{ name: string; status: number; text: string; expect: 'ok' | 'clear' | 'down'; value?: unknown }> = [
 	{ name: 'Mongo plain-text reply on 200', status: 200, text: MONGO_TEXT, expect: 'clear' },
 	{ name: 'HTML page on 200', status: 200, text: '<html><body>hi</body></html>', expect: 'clear' },
 	{ name: 'empty body on 200', status: 200, text: '', expect: 'clear' },
-	{ name: 'non-JSON body on a 502', status: 502, text: 'Bad Gateway', expect: 'clear' },
+	{ name: 'non-JSON body on a 502', status: 502, text: 'Bad Gateway', expect: 'down' },
 	{ name: 'JSON object on 200', status: 200, text: '{"nodes":[],"edges":[]}', expect: 'ok', value: { nodes: [], edges: [] } },
 	{ name: 'JSON error body on 401', status: 401, text: '{"detail":"no key"}', expect: 'ok', value: { detail: 'no key' } },
 ];
@@ -50,10 +52,13 @@ describe('PLUGIN-LITE-PORT-9014-1 / PLUGIN-LITE-DEFAULT-9014-1', () => {
 			mock.mockRejectedValue(obsidianResult(row.status, row.text));
 		}
 		const res = await createObsidianFetch()('http://127.0.0.1:9014/memory/graph/full?limit=5');
-		if (row.expect === 'clear') {
+		if (row.expect === 'down') {
+			await expect(res.json()).rejects.toThrow(DOWN(row.status));
+			// text() says it too, the SDK error path reads it.
+			expect(await res.text()).toBe(DOWN(row.status));
+		} else if (row.expect === 'clear') {
 			await expect(res.json()).rejects.toThrow(CLEAR);
-			// A non-ok non-JSON body is replaced by the clear message in text() (the SDK error path reads it).
-			expect(await res.text()).toBe(row.status >= 400 ? CLEAR : row.text);
+			expect(await res.text()).toBe(row.text);
 		} else {
 			expect(await res.json()).toEqual(row.value);
 		}
@@ -61,16 +66,23 @@ describe('PLUGIN-LITE-PORT-9014-1 / PLUGIN-LITE-DEFAULT-9014-1', () => {
 
 	// The real SDK consumer: BaseAPI._handleError reads text() or json() depending on the declared content type.
 	it.each([
-		{ name: 'HTML 502 declared text/html', type: 'text/html', status: 502, text: '<html>Bad Gateway</html>', want: CLEAR },
-		{ name: 'HTML 502 falsely declared JSON', type: 'application/json', status: 502, text: '<html>Bad Gateway</html>', want: CLEAR },
-		{ name: 'empty 500 declared JSON', type: 'application/json', status: 500, text: '', want: CLEAR },
+		{ name: 'HTML 502 declared text/html', type: 'text/html', status: 502, text: '<html>Bad Gateway</html>', want: DOWN(502) },
+		{ name: 'HTML 502 falsely declared JSON', type: 'application/json', status: 502, text: '<html>Bad Gateway</html>', want: DOWN(502) },
+		{ name: 'empty 500 declared JSON', type: 'application/json', status: 500, text: '', want: DOWN(500) },
 		{ name: 'plain-text 500 from a SmartMemory server keeps its text', type: 'text/plain; charset=utf-8', status: 500, text: 'Internal Server Error', want: 'HTTP 500: Internal Server Error' },
 		{ name: 'JSON 404 detail kept', type: 'application/json', status: 404, text: '{"detail":"not found"}', want: 'not found' },
+		{ name: 'JSON 403 detail kept', type: 'application/json', status: 403, text: '{"detail":"No access to this workspace"}', want: 'No access to this workspace' },
+		{ name: 'JSON 503 detail kept', type: 'application/json', status: 503, text: '{"detail":"Search is starting"}', want: 'Search is starting' },
+		{ name: 'HTML 403', type: 'text/html', status: 403, text: '<html>Forbidden</html>', want: REFUSED },
+		{ name: 'empty 403', type: 'text/html', status: 403, text: '', want: REFUSED },
+		{ name: 'HTML 503', type: 'text/html', status: 503, text: '<html>Unavailable</html>', want: DOWN(503) },
+		{ name: 'HTML 429', type: 'text/html', status: 429, text: '<html>Slow down</html>', want: 'is getting too many requests (HTTP 429)' },
+		{ name: 'HTML 404 is a wrong address', type: 'text/html', status: 404, text: '<html>Not here</html>', want: CLEAR },
 		{ name: 'JSON 401 auth kept', type: 'application/json', status: 401, text: '{"detail":"no key"}', want: 'Authentication required' },
 	])('SDK client error message: $name', async ({ type, status, text, want }) => {
 		const result = obsidianResult(status, text);
 		result.headers = { 'content-type': type };
-		vi.mocked(requestUrl).mockRejectedValue(result);
+		vi.mocked(requestUrl).mockResolvedValue(result);
 		const client = new SmartMemoryClient({ apiBaseUrl: 'http://127.0.0.1:9014', fetchFn: createObsidianFetch() });
 		await expect(client.memories.list({ limit: 1 })).rejects.toThrow(want);
 	});

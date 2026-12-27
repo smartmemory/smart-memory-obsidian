@@ -77,16 +77,26 @@ export class SearchView extends ItemView {
 
 	async onClose(): Promise<void> {
 		if (this.debounceTimer !== null) window.clearTimeout(this.debounceTimer);
+		++this.requestSeq;
 	}
 
 	private onQueryChange(): void {
 		if (this.debounceTimer !== null) window.clearTimeout(this.debounceTimer);
+		// An answer to the query before this one no longer counts.
+		++this.requestSeq;
+		const query = this.effectiveQuery();
+		if (!query) {
+			this.resultsEl?.empty();
+			return;
+		}
+		// What is on the screen would be read as the answer to what was just typed.
+		this.renderEmpty('Searching...');
 		this.debounceTimer = window.setTimeout(() => {
-			void this.runSearch();
+			void this.runSearch(query);
 		}, 300);
 	}
 
-	private async runSearch(): Promise<void> {
+	private effectiveQuery(): string {
 		const queryText = this.inputEl?.value?.trim() ?? '';
 		const entityText = this.entityEl?.value?.trim() ?? '';
 		// The entity field is a query hint, not a post-filter. The server's
@@ -96,14 +106,10 @@ export class SearchView extends ItemView {
 		// matched anything. We instead fold the entity term into the query
 		// text — entity-by-itself becomes a valid search, and entity+query
 		// just searches for both terms.
-		const effectiveQuery = [queryText, entityText].filter(Boolean).join(' ').trim();
+		return [queryText, entityText].filter(Boolean).join(' ').trim();
+	}
 
-		if (!effectiveQuery) {
-			++this.requestSeq;
-			this.renderResults([]);
-			return;
-		}
-
+	private async runSearch(query: string): Promise<void> {
 		const search = this.plugin.searchService;
 		if (!search) {
 			this.renderError('Not connected. Configure API key in settings.');
@@ -113,7 +119,7 @@ export class SearchView extends ItemView {
 		const seq = ++this.requestSeq;
 		try {
 			const results = await search.search({
-				query: effectiveQuery,
+				query,
 				topK: 10,
 				multiHop: true,
 				memoryType: this.memoryTypeEl?.value || undefined,
@@ -151,7 +157,7 @@ export class SearchView extends ItemView {
 		el.empty();
 
 		if (results.length === 0) {
-			el.createDiv({ cls: 'smartmemory-search-empty', text: 'No results' });
+			this.renderEmpty('No results');
 			return;
 		}
 
@@ -181,6 +187,11 @@ export class SearchView extends ItemView {
 
 			card.addEventListener('click', () => void this.onResultClick(result));
 		}
+	}
+
+	private renderEmpty(text: string): void {
+		this.resultsEl?.empty();
+		this.resultsEl?.createDiv({ cls: 'smartmemory-search-empty', text });
 	}
 
 	private renderError(msg: string): void {

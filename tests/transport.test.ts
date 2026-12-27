@@ -72,13 +72,14 @@ describe('createObsidianFetch', () => {
 				method: 'POST',
 				headers: { 'X-Workspace-Id': 'ws1' },
 				body: '{"content":"hi"}',
+				throw: false,
 			});
 		});
 	});
 
 	describe('error path (4xx/5xx)', () => {
 		it('returns synthetic non-ok Response for 404', async () => {
-			// requestUrl throws on non-2xx — error has .status and .response
+			// an error that carries a status, error has .status and .response
 			const error: any = new Error('Not found');
 			error.status = 404;
 			error.headers = { 'content-type': 'application/json' };
