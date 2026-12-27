@@ -16,7 +16,7 @@
  *   - The base auto-registers an `active-leaf-change` listener and
  *     re-renders. Subclasses don't need to wire that up.
  */
-import { safeReason } from '../util/safe-reason';
+import { logReason, safeReason } from '../util/safe-reason';
 import { ItemView, WorkspaceLeaf, TFile } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
 import { noteMemoryId } from '../bridge/note-id';
@@ -132,7 +132,7 @@ export abstract class SmartMemoryPanelBase extends ItemView {
 
 	/** Shared error renderer with retry button. */
 	protected renderError(root: HTMLElement, err: unknown): void {
-		console.warn('[smartmemory] a panel could not load', err);
+		console.warn(`[smartmemory] a panel could not load: ${logReason(err)}`);
 		const wrap = root.createDiv({ cls: 'smartmemory-panel-error' });
 		wrap.createDiv({ text: `Error: ${safeReason(err)}` });
 		const btn = wrap.createEl('button', { text: 'Retry' });

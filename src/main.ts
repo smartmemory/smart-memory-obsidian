@@ -1,4 +1,4 @@
-import { safeReason } from './util/safe-reason';
+import { logReason, safeReason } from './util/safe-reason';
 import { Plugin, Notice, TFile } from 'obsidian';
 
 // Injected by esbuild's `define`; see esbuild.config.mjs.
@@ -219,15 +219,15 @@ export default class SmartMemoryPlugin extends Plugin {
 		// Always log full state so support can ask the user to copy the
 		// console line verbatim. /smartmemory diagnose offers the same
 		// readout on demand for users who can't open devtools.
-		console.debug('[smartmemory] load state', {
+		console.debug(`[smartmemory] load state ${JSON.stringify({
 			version: BUNDLE_TAG,
-			apiUrl: cfg.apiUrl,
+			mode: cfg.mode,
 			hasApiKey: hasKey,
-			workspaceId: cfg.workspaceId || '(auto)',
+			hasWorkspaceId: !!cfg.workspaceId,
 			autoIngestOnSave: cfg.autoIngestOnSave,
 			autoIngestOnCreate: cfg.autoIngestOnCreate,
 			ingestDebounceMs: cfg.ingestDebounceMs,
-		});
+		})}`);
 	}
 
 	onunload(): void {
@@ -367,7 +367,7 @@ export default class SmartMemoryPlugin extends Plugin {
 
 	/** One notice per 10 s at most, so a batch of failing notes does not stack notices; each is logged. */
 	private surfaceIngestError(path: string, error: string): void {
-		console.warn('[smartmemory] ingest error', path, error);
+		console.warn('[smartmemory] a note was not saved');
 		const now = Date.now();
 		if (now - this.lastIngestErrorNoticeAt < 10_000) return;
 		this.lastIngestErrorNoticeAt = now;
@@ -387,7 +387,7 @@ export default class SmartMemoryPlugin extends Plugin {
 			const file = this.app.vault.getAbstractFileByPath(path);
 			if (file instanceof TFile && this.ingestService) {
 				void this.ingestService.enrichFile(file).catch((err) => {
-					console.error('[smartmemory] retry enrich failed', err);
+					console.error(`[smartmemory] retry enrich failed: ${logReason(err)}`);
 				});
 				new Notice(`Retrying enrichment for ${path}…`, 3000);
 			}
@@ -442,7 +442,7 @@ export default class SmartMemoryPlugin extends Plugin {
 			this.statusBar?.setCount(result.total || 0);
 		} catch (err) {
 			if (!connection.live) return;
-			console.warn('[smartmemory] could not read the number of memories after a sync', err);
+			console.warn(`[smartmemory] could not read the number of memories after a sync: ${logReason(err)}`);
 			this.statusBar?.setStatus('disconnected');
 		}
 	}
@@ -475,7 +475,7 @@ export default class SmartMemoryPlugin extends Plugin {
 				const endpointMode = result.mode === 'remote' ? 'cloud' : result.mode;
 				if (endpointMode && endpointMode !== this.settings.mode) {
 					console.warn(
-						`[smartmemory] mode drift: settings say "${this.settings.mode}" but ${this.settings.apiUrl} reports "${result.mode}". ` +
+						`[smartmemory] mode drift: settings say "${this.settings.mode}" but the server reports ${endpointMode === 'cloud' || endpointMode === 'lite' ? `"${endpointMode}"` : 'another mode'}. ` +
 						`The plugin will behave per the live endpoint; align the Mode setting to remove this warning.`,
 					);
 				}
@@ -606,7 +606,7 @@ export default class SmartMemoryPlugin extends Plugin {
 		this.vaultEvents?.connectionChanged();
 		this.refreshOpenViews([SEARCH_VIEW_TYPE]);
 		void this.backfillMappingsFromVault().catch((err) => {
-			console.warn('[smartmemory] could not read the memory ids of the notes after the switch', err);
+			console.warn(`[smartmemory] could not read the memory ids of the notes after the switch: ${logReason(err)}`);
 		});
 	}
 
@@ -738,7 +738,7 @@ export default class SmartMemoryPlugin extends Plugin {
 			try {
 				items = await listPage(client, pageSize, offset);
 			} catch (err) {
-				console.error('[smartmemory] purge list failed', err);
+				console.error(`[smartmemory] purge list failed: ${logReason(err)}`);
 				new Notice('SmartMemory: purge aborted — list failed (see console).');
 				return;
 			}
@@ -757,7 +757,7 @@ export default class SmartMemoryPlugin extends Plugin {
 			return;
 		}
 
-		console.debug('[smartmemory] purging', toDelete.length, 'Obsidian-origin memories');
+		console.debug(`[smartmemory] purging ${toDelete.length} Obsidian-origin memories`);
 		let succeeded = 0;
 		let failed = 0;
 		for (const id of toDelete) {
@@ -766,7 +766,7 @@ export default class SmartMemoryPlugin extends Plugin {
 				succeeded++;
 			} catch (err) {
 				failed++;
-				console.warn('[smartmemory] delete failed', id, err);
+				console.warn(`[smartmemory] delete failed, item ${id}: ${logReason(err)}`);
 			}
 		}
 
@@ -819,7 +819,7 @@ export default class SmartMemoryPlugin extends Plugin {
 			try {
 				items = await listPage(client, pageSize, offset);
 			} catch (err) {
-				console.error('[smartmemory] empty-purge list failed', err);
+				console.error(`[smartmemory] empty-purge list failed: ${logReason(err)}`);
 				new Notice('SmartMemory: empty-purge aborted — list failed (see console).');
 				return;
 			}
@@ -838,7 +838,7 @@ export default class SmartMemoryPlugin extends Plugin {
 			return;
 		}
 
-		console.debug('[smartmemory] purging', toDelete.length, 'empty-content memories');
+		console.debug(`[smartmemory] purging ${toDelete.length} empty-content memories`);
 		let succeeded = 0;
 		let failed = 0;
 		for (const id of toDelete) {
@@ -850,7 +850,7 @@ export default class SmartMemoryPlugin extends Plugin {
 				if (filePath) this.mappingStore.handleDelete(filePath);
 			} catch (err) {
 				failed++;
-				console.warn('[smartmemory] empty-purge delete failed', id, err);
+				console.warn(`[smartmemory] empty-purge delete failed, item ${id}: ${logReason(err)}`);
 			}
 		}
 		await this.saveMappings();
@@ -897,7 +897,7 @@ export default class SmartMemoryPlugin extends Plugin {
 		} catch (err) {
 			// Paginated list can fail mid-walk (network/auth/timeout). Surface a
 			// controlled notice instead of rejecting the command callback.
-			console.error('[smartmemory] diagnose-loop failed', err);
+			console.error(`[smartmemory] diagnose-loop failed: ${logReason(err)}`);
 			new Notice(`SmartMemory diagnose failed: ${safeReason(err)}`, 10000);
 			return;
 		}
@@ -908,7 +908,7 @@ export default class SmartMemoryPlugin extends Plugin {
 			.map(([k, v]) => `${k}=${v}`)
 			.join(', ');
 		const summary = `total=${total} | ${breakdown} | active-note-mapped-id=${mappedId ?? '(none)'}`;
-		console.debug('[smartmemory] diagnose-loop', { total, byOriginPrefix, mappedId });
+		console.debug(`[smartmemory] diagnose-loop: total=${total}, active-note-mapped-id=${mappedId ?? '(none)'}`);
 		new Notice(`SmartMemory diagnose: ${summary}`, 15000);
 	}
 

@@ -29,7 +29,7 @@ export function isPathExcluded(
 		return path.startsWith(folder) || (!!prefix && (candidate === prefix || candidate.startsWith(prefix + '/'))) || legacyPrefix;
 	});
 	if (excluded) {
-		console.warn(`[smartmemory] excluded folder: skipped ${pathClass}`, path);
+		console.warn(`[smartmemory] excluded folder: skipped ${pathClass}`);
 		if (notify) new Notice('SmartMemory: note is in an excluded folder');
 	}
 	return excluded;

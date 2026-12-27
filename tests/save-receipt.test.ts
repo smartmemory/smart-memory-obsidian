@@ -240,7 +240,7 @@ describe('the published SDK', () => {
 		const { store, save } = serviceFor({ ...receipt('mem_stored', 2), processing_stage: 'failed' });
 		expect((await save()).itemId).toBe('mem_stored');
 		expect(store.getMemoryId('n.md')).toBe('mem_stored');
-		expect(warn).toHaveBeenCalledWith(expect.stringContaining('the note is stored'), 'n.md');
+		expect(warn).toHaveBeenCalledWith(expect.stringContaining('the note is stored'));
 		warn.mockRestore();
 	});
 

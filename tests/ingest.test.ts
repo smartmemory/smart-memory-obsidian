@@ -146,11 +146,7 @@ describe('IngestService.ingestFile', () => {
 			expect(client.memories.ingest).toHaveBeenCalledWith('Body text', {
 				context: { origin: 'import:obsidian', source_path: 'ordinary.md' },
 			});
-			expect(warning).toHaveBeenCalledWith(
-				'[smartmemory] Note frontmatter is not valid OKF; ingesting as an unconverted note',
-				'ordinary.md',
-				expect.any(Error),
-			);
+			expect(warning).toHaveBeenCalledWith('[smartmemory] Note frontmatter is not valid OKF; ingesting as an unconverted note');
 			warning.mockRestore();
 		});
 

@@ -1,6 +1,7 @@
 import { App, PluginSettingTab, Setting, Notice, requireApiVersion, type SettingDefinitionItem } from 'obsidian';
 import type SmartMemoryPlugin from './main';
 import { settingsGroups, type SettingsHost } from './settings-rows';
+import { logReason } from './util/safe-reason';
 
 const TEXT_DEBOUNCE_MS = 500;
 
@@ -36,7 +37,7 @@ export class SmartMemorySettingTab extends PluginSettingTab {
 		for (const change of this.typed.splice(0)) change();
 		const save = this.plugin.saveSettings()
 			.catch((err) => {
-				console.error('[smartmemory] settings were not saved', err);
+				console.error(`[smartmemory] settings were not saved: ${logReason(err)}`);
 				new Notice('SmartMemory: failed to save settings');
 			})
 			.finally(() => {

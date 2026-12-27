@@ -1,3 +1,4 @@
+import { logReason } from '../util/safe-reason';
 import type { App, TFile } from 'obsidian';
 import type { SmartMemorySettings } from '../types';
 import { buildResource, parseResource } from './okf';
@@ -57,7 +58,7 @@ export async function writeSmartMemoryFrontmatter(
 			if (!isLive()) throw new Error('the connection changed, nothing was written');
 			if (okfConformanceEnabled(settings)) dropForeign(fm, workspace);
 			if (fm.smartmemory !== undefined && fm.smartmemory !== null && !isMapping(fm.smartmemory)) {
-				console.warn('[smartmemory] Rejecting invalid OKF smartmemory extension: expected a mapping', fm.smartmemory);
+				console.warn('[smartmemory] Rejecting invalid OKF smartmemory extension: expected a mapping');
 				throw new Error('OKF smartmemory extension must be a mapping');
 			}
 			migrateLegacyFrontmatter(fm, workspace);
@@ -73,7 +74,7 @@ export async function writeSmartMemoryFrontmatter(
 		});
 		return { ok: true };
 	} catch (err) {
-		console.warn('[smartmemory] OKF frontmatter write rejected', file.path, err);
+		console.warn(`[smartmemory] OKF frontmatter write rejected: ${logReason(err)}`);
 		return { ok: false, error: err instanceof Error ? err : new Error(String(err)) };
 	}
 }
@@ -167,10 +168,7 @@ export function migrateLegacyFrontmatter(fm: Frontmatter, workspace: string): bo
 		}
 	}
 	if (typeof fm.smartmemory_id === 'string' && fm.smartmemory_id && !hasUsableResource) {
-		console.warn(
-			'[smartmemory] Legacy smartmemory_id retained: no usable OKF resource to migrate to',
-			{ resource: fm.resource, smartmemory_id: fm.smartmemory_id },
-		);
+		console.warn('[smartmemory] Legacy smartmemory_id retained: no usable OKF resource to migrate to');
 	}
 	if (fm.type === undefined && typeof fm.smartmemory_type === 'string') fm.type = fm.smartmemory_type;
 	if (fm.smartmemory_relations !== undefined || fm.smartmemory_entities !== undefined) {
@@ -181,7 +179,7 @@ export function migrateLegacyFrontmatter(fm: Frontmatter, workspace: string): bo
 		if (fm.smartmemory_entities !== undefined) {
 			const preserved = extension.preserved === undefined ? {} : extension.preserved;
 			if (!isMapping(preserved)) {
-				console.warn('[smartmemory] Rejecting invalid OKF smartmemory.preserved: expected a mapping', preserved);
+				console.warn('[smartmemory] Rejecting invalid OKF smartmemory.preserved: expected a mapping');
 				throw new Error('OKF smartmemory.preserved must be a mapping');
 			}
 			if (preserved.legacy_entities === undefined) preserved.legacy_entities = fm.smartmemory_entities;
@@ -207,7 +205,7 @@ export function smartMemoryExtensionEnabled(settings: SmartMemorySettings): bool
 function ensureExtension(fm: Frontmatter): Frontmatter {
 	if (fm.smartmemory === undefined || fm.smartmemory === null) fm.smartmemory = {};
 	if (!isMapping(fm.smartmemory)) {
-		console.warn('[smartmemory] Rejecting invalid OKF smartmemory extension: expected a mapping', fm.smartmemory);
+		console.warn('[smartmemory] Rejecting invalid OKF smartmemory extension: expected a mapping');
 		throw new Error('OKF smartmemory extension must be a mapping');
 	}
 	return fm.smartmemory;
@@ -215,7 +213,7 @@ function ensureExtension(fm: Frontmatter): Frontmatter {
 
 function mergeEdges(extension: Frontmatter, additions: Array<Record<string, unknown>>): void {
 	if (extension.edges !== undefined && !Array.isArray(extension.edges)) {
-		console.warn('[smartmemory] Rejecting invalid OKF smartmemory.edges: expected an array', extension.edges);
+		console.warn('[smartmemory] Rejecting invalid OKF smartmemory.edges: expected an array');
 		throw new Error('OKF smartmemory.edges must be an array');
 	}
 	const edges: unknown[] = extension.edges === undefined ? [] : [...extension.edges as unknown[]];

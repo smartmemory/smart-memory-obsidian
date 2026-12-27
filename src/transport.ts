@@ -48,7 +48,7 @@ export function createObsidianFetch(): typeof fetch {
 				return toFetchResponse(err as RequestUrlResponse, sentKey(init));
 			}
 			// Network-level failure (offline, DNS, ECONNREFUSED)
-			console.warn('[smartmemory] a request got no answer', err);
+			console.warn('[smartmemory] a request got no answer');
 			throw new TypeError(`Network request failed: ${safeText(failure.message || String(err))}`);
 		}
 	};

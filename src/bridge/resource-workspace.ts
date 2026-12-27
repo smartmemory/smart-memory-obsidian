@@ -45,7 +45,7 @@ export async function ensureResourceWorkspace(
 			if (pending !== flight) return '';
 			setLiteNamespace(result.okfNamespace);
 			if (!liteNamespace) {
-				console.warn('[smartmemory] Lite /health reported no okf_namespace; OKF resources cannot be written for Lite notes', settings.apiUrl);
+				console.warn('[smartmemory] Lite /health reported no okf_namespace; OKF resources cannot be written for Lite notes');
 			}
 			return liteNamespace;
 		})

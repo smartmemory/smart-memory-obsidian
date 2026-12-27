@@ -28,6 +28,7 @@ Fixes found while preparing the plugin's film (OBSIDIAN-DEMO-FILM-1).
 - **No link is written that leads nowhere.** Obsidian cannot link to a note with `#` or `|` in its name, and with Markdown links not to one with `#` or `%`. Auto-link names such notes and leaves the text alone, and Insert link says why.
 - **A web page in place of an answer says "Not a SmartMemory server. Check the API URL in settings."** This is what a login page, a router or a wrong port sends. It read "Response body could not be read".
 - **Error messages are short and hide keys and addresses,** also in the graph pane, so they can be on a shared screen. The API key you use is taken out of every refusal.
+- **The developer console holds nothing private.** No note text, file names, server address, workspace or raw errors, only what failed and why in fixed words. So its lines can go into a bug report. Memory ids are still there.
 - **Search says "Searching..." until the answer is there,** no longer "No results". An emptied search field shows nothing.
 
 ## 2.0.11 - 2026-12-26

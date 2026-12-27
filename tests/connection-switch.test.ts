@@ -1,12 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Notice, Plugin, Setting } from './__mocks__/obsidian';
-import SmartMemoryPlugin from '../src/main';
 import { RecallModal } from '../src/views/recall-modal';
 import { LineageModal } from '../src/views/lineage-modal';
 import { SearchView } from '../src/views/search-view';
 import { EntityView } from '../src/views/entity-view';
 import { DEFAULT_SETTINGS } from '../src/types';
-import { exclusionVault } from './helpers/exclusion-vault';
+import { NOTE, settle, startPlugin } from './helpers/running-plugin';
 
 const net = vi.hoisted(() => ({ requestUrl: (_: any): Promise<any> => Promise.reject(new Error('no server')) }));
 vi.mock('obsidian', async (original) => ({ ...(await original<any>()), requestUrl: (p: any) => net.requestUrl(p) }));
@@ -14,51 +13,15 @@ vi.mock('obsidian', async (original) => ({ ...(await original<any>()), requestUr
 vi.mock('../src/views/onboarding-modal', () => ({ OnboardingModal: class { open() {} }, showFirstIngestTour: vi.fn() }));
 vi.mock('../src/views/graph-view', () => ({ GRAPH_VIEW_TYPE: 'smartmemory-graph', GraphView: class {} }));
 
-type Request = { url: string; method: string; headers: Record<string, string>; body?: string; answer: (body: unknown, status?: number) => void };
-
-const settle = () => vi.advanceTimersByTimeAsync(50);
-const NOTE = 'Notes/note.md';
 const receipt = {
 	schema_version: '1.1', subject: { kind: 'item_save', item_id: 'new-in-a' }, run_id: 'run_1', status_url: '/memory/status/run_1',
 	processing_stage: 'received', execution_state: 'queued', outcome: null, terminal: false,
 	result_availability: 'pending', status_version: 1, revision: 1,
 };
 
-let world: Awaited<ReturnType<typeof start>>;
+let world: Awaited<ReturnType<typeof startPlugin>>;
 
-/** The real plugin, started by its own onload, on a server whose answers the test holds back. */
-async function start(saved: Record<string, unknown> = {}) {
-	const vault = await exclusionVault(false, NOTE);
-	await vault.app.vault.modify(vault.file, 'Target is mentioned here.\n');
-	const requests: Request[] = [];
-	net.requestUrl = (p) => new Promise((resolve) => {
-		requests.push({ ...p, answer: (body, status = 200) => resolve({ status, headers: { 'content-type': 'application/json' }, text: JSON.stringify(body) }) });
-	});
-	const views = new Map<string, any[]>();
-	Object.assign(vault.app.workspace, { onLayoutReady: (fn: () => void) => fn(), getLeavesOfType: (type: string) => views.get(type) ?? [] });
-	let data: any = {
-		settings: { ...DEFAULT_SETTINGS, apiKey: 'key-a', apiUrl: 'https://a.example', workspaceId: 'ws-a', hasCompletedOnboarding: true,
-			enrichmentPollIntervalMs: 0, contradictionBannerEnabled: true },
-		mappings: { fileToMemory: { [NOTE]: 'item-a' }, memoryToFile: { 'item-a': NOTE }, entityToFile: {}, contentHashes: {} },
-		...saved,
-	};
-	const commands = new Map<string, any>();
-	const plugin: any = new (SmartMemoryPlugin as any)();
-	Object.assign(plugin, {
-		app: vault.app, manifest: { id: 'smartmemory', version: '0' },
-		loadData: async () => structuredClone(data), saveData: async (next: any) => { data = structuredClone(next); },
-		addStatusBarItem: () => document.createElement('div'), addSettingTab: (tab: any) => { plugin.tab = tab; },
-		register: () => {}, addCommand: (c: any) => commands.set(c.id, c),
-	});
-	await plugin.onload();
-	await settle();
-	const open = async (type: string, view: any) => { views.set(type, [{ view }]); void view.onOpen(); await settle(); return view; };
-	return {
-		...vault, plugin, requests, commands, open, get data() { return data; },
-		to: (part: string) => requests.filter(r => r.url.includes(part)),
-		change: async (change: object) => { Object.assign(plugin.settings, change); const done = plugin.saveSettings(); await settle(); await done; },
-	};
-}
+const start = (saved?: Record<string, unknown>) => startPlugin(net, saved);
 
 const SWITCHES: [string, object][] = [
 	['workspace', { workspaceId: 'ws-b' }],

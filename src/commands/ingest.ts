@@ -1,4 +1,4 @@
-import { safeReason } from '../util/safe-reason';
+import { logReason, safeReason } from '../util/safe-reason';
 import { Notice, TFile, TFolder } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
 import { handleQuotaError } from '../util/quota-errors';
@@ -38,7 +38,7 @@ export function registerIngestCommands(plugin: SmartMemoryPlugin): void {
 				new Notice('SmartMemory: ingested');
 			} catch (err) {
 				if (!handleQuotaError(plugin.app, err, { isLite: plugin.isLite })) {
-					console.warn('[smartmemory] ingest failed', err);
+					console.warn(`[smartmemory] ingest failed: ${logReason(err)}`);
 					new Notice(`SmartMemory: ingest failed: ${safeReason(err)}`);
 				}
 			}

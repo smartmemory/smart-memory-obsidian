@@ -1,4 +1,5 @@
 /** Opens a memory as a note. One that never had a note here gets one. */
+import { logReason } from '../util/safe-reason';
 import { Notice } from 'obsidian';
 import type { MemoryItem } from '@smartmemory/sdk-js/core';
 import type SmartMemoryPlugin from '../main';
@@ -28,7 +29,7 @@ export async function openMemory(plugin: SmartMemoryPlugin, result: Pick<SearchR
 	try {
 		await createNote(plugin, title, item);
 	} catch (err) {
-		console.error('[smartmemory] could not create a note for a memory', result.itemId, err);
+		console.error(`[smartmemory] could not create a note for memory ${result.itemId}: ${logReason(err)}`);
 		new Notice('SmartMemory: could not create the note.');
 	}
 }
@@ -47,9 +48,9 @@ async function readNow(client: SmartMemoryPlugin['client'], itemId: string): Pro
 	try {
 		const item = await client?.memories.get(itemId);
 		if (item?.item_id === itemId && item.content?.trim()) return { ...item, content: item.content };
-		console.warn('[smartmemory] the server has no text for this memory', itemId);
+		console.warn(`[smartmemory] the server has no text for memory ${itemId}`);
 	} catch (err) {
-		console.warn('[smartmemory] could not read a memory again', itemId, err);
+		console.warn(`[smartmemory] could not read memory ${itemId} again: ${logReason(err)}`);
 	}
 	return null;
 }

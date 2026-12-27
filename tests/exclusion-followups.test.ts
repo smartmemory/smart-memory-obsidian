@@ -121,7 +121,7 @@ it.each(emptyCallers)('handles empty notes via $name', async ({ body, feedback, 
 		if (feedback === 'quiet') expect(Notice.lastMessage).toBeNull();
 		else if (feedback === 'note') expect(Notice.lastMessage).toMatch(/note is empty/i);
 		else expect(Notice.lastMessage).toMatch(/0 ingested, 0 failed, 1 skipped.*empty/i);
-		expect(warn).toHaveBeenCalledWith(expect.stringMatching(/skip.*empty/i), h.file.path);
+		expect(warn).toHaveBeenCalledWith(expect.stringMatching(/skip.*empty/i));
 		expect(h.apiCalls).toBe(0);
 		expect(h.writes).toBe(writes);
 		expect(h.read(h.file)).toBe(body);

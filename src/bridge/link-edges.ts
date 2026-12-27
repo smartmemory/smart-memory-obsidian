@@ -1,4 +1,5 @@
 /** Accepted auto-links as typed edges in the note's header, for users with "Write SmartMemory OKF extension" on. */
+import { logReason } from '../util/safe-reason';
 import { TFile } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
 import { type TypedEdge, withEdges } from './edge-mirror';
@@ -19,7 +20,7 @@ export async function edgeWorkspace(plugin: SmartMemoryPlugin): Promise<string> 
 	try {
 		return await ensureResourceWorkspace(plugin.settings);
 	} catch (err) {
-		console.warn('[smartmemory] No workspace for the links, they are not recorded in the note', err);
+		console.warn(`[smartmemory] No workspace for the links, they are not recorded in the note: ${logReason(err)}`);
 		return '';
 	}
 }
@@ -41,7 +42,7 @@ export function recordLinks(plugin: SmartMemoryPlugin, workspace: string, text: 
 		return { text, missing: 'Not recorded in the properties, because they cannot be read safely.' };
 	}
 	if (unknown.length === 0) return { text: recorded, missing: '' };
-	console.warn('[smartmemory] Links not recorded in the note header: no memory known for the target', unknown);
+	console.warn(`[smartmemory] ${unknown.length} link(s) not recorded in the note header: no memory known for the target`);
 	const reason = workspace ? 'not saved in SmartMemory yet' : 'the workspace is not known';
 	return { text: recorded, missing: `Not recorded in the properties (${reason}): ${unknown.join(', ')}.` };
 }

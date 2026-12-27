@@ -1,4 +1,4 @@
-import { safeReason } from '../util/safe-reason';
+import { logReason, safeReason } from '../util/safe-reason';
 import { Notice } from 'obsidian';
 import type { MemoryEntity } from '@smartmemory/sdk-js/core';
 import type SmartMemoryPlugin from '../main';
@@ -54,7 +54,7 @@ export function registerAutolinkCommand(plugin: SmartMemoryPlugin): void {
 						.filter(e => e.name);
 				}
 			} catch (err) {
-				console.warn('[smartmemory] entities for auto-link failed', err);
+				console.warn(`[smartmemory] entities for auto-link failed: ${logReason(err)}`);
 				new Notice(`SmartMemory: failed to fetch entities: ${safeReason(err)}`);
 				return;
 			}
@@ -102,7 +102,7 @@ export function registerAutolinkCommand(plugin: SmartMemoryPlugin): void {
 					`0 mapped to existing notes`,
 					12000,
 				);
-				console.warn('[smartmemory autolink] no candidates', { entities, vaultBasenames: Array.from(basenameIndex.keys()) });
+				console.warn(`[smartmemory autolink] none of ${entities.length} entities has a note`);
 				return;
 			}
 
@@ -117,7 +117,7 @@ export function registerAutolinkCommand(plugin: SmartMemoryPlugin): void {
 					`but 0 word-boundary mentions in note body`,
 					12000,
 				);
-				console.warn('[smartmemory autolink] no mentions found', { candidates, textPreview: text.slice(0, 200) });
+				console.warn(`[smartmemory autolink] the note mentions none of ${candidates.length} candidates`);
 				return;
 			}
 

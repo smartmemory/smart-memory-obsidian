@@ -252,14 +252,14 @@ export class IngestService {
 		} catch (err) {
 			receipt = storedDespiteFailure(err);
 			if (!receipt) throw err;
-			console.warn('[smartmemory] the note is stored, but the server could not process it further', path);
+			console.warn('[smartmemory] the note is stored, but the server could not process it further');
 		}
 		return readSaveReceipt(receipt, path);
 	}
 
 	/** A note whose item id matches no server item: nothing is uploaded; the user decides. */
 	private unmatched(path: string, id: string): IngestFileResult {
-		console.warn('[smartmemory] note carries an item id no server item matches; not uploading it until you ingest it yourself', path, id);
+		console.warn(`[smartmemory] a note carries an item id no server item matches (${id}); not uploading it until you ingest it yourself`);
 		this.emit({ type: 'ingest-error', path, error: `unmatched: item ${id} not found on the server; run "Ingest current note" to upload it` });
 		return { itemId: '', skipped: 'unmatched' };
 	}
@@ -282,17 +282,13 @@ export class IngestService {
 			if (raw.startsWith('---')) {
 				try {
 					okf = parseOkf(raw);
-				} catch (err) {
-					console.warn(
-						'[smartmemory] Note frontmatter is not valid OKF; ingesting as an unconverted note',
-						file.path,
-						err,
-					);
+				} catch {
+					console.warn('[smartmemory] Note frontmatter is not valid OKF; ingesting as an unconverted note');
 				}
 			}
 			const content = okf?.body ?? stripLeadingFrontmatter(raw);
 			if (!content.trim()) {
-				console.warn('[smartmemory] ingest skipped: note is empty', file.path);
+				console.warn('[smartmemory] ingest skipped: note is empty');
 				return { itemId: '', skipped: 'empty' };
 			}
 			const newHash = hashContent(content);
@@ -398,19 +394,19 @@ export class IngestService {
 			this.emit({ type: 'ingest-complete', path: file.path, itemId });
 
 			if (!options.skipEnrichment) {
-				console.debug('[smartmemory] kicking off enrichment poll for', file.path, itemId);
+				console.debug(`[smartmemory] kicking off enrichment poll for ${itemId}`);
 				// Fire-and-forget enrichment poll — don't block ingest completion
 				void this.enrichFile(file).catch((err) => {
-					console.error('[smartmemory] enrichFile threw', err);
+					console.error(`[smartmemory] enrichFile threw: ${logReason(err)}`);
 				});
 			} else {
-				console.debug('[smartmemory] enrichment skipped (skipEnrichment=true) for', file.path);
+				console.debug('[smartmemory] enrichment skipped (skipEnrichment=true)');
 			}
 
 			return adopted ? { itemId, adopted } : { itemId };
 		} catch (err) {
 			if (!this.isLive()) {
-				console.warn('[smartmemory] a save failed after the connection changed', file.path, err);
+				console.warn(`[smartmemory] a save failed after the connection changed: ${logReason(err)}`);
 				return { itemId: '', skipped: 'stopped' };
 			}
 			const message = err instanceof Error ? err.message : String(err);
@@ -440,12 +436,12 @@ export class IngestService {
 		if (excluded()) return;
 		const itemId = this.knownId(file);
 		if (!itemId) {
-			console.warn('[smartmemory] enrichFile skipped — no itemId for', file.path);
+			console.warn('[smartmemory] enrichFile skipped — no itemId');
 			return;
 		}
 
 		this.emit({ type: 'enrichment-start', path: file.path, itemId });
-		console.debug('[smartmemory] enrichment polling start', file.path, itemId);
+		console.debug(`[smartmemory] enrichment polling start ${itemId}`);
 
 		// Extracted entities live as graph neighbors (link_type=CONTAINS_ENTITY,
 		// memory_type=entity), NOT as item.entities. The MemoryItem.entities
@@ -479,7 +475,7 @@ export class IngestService {
 				const resp = await this.client.memories.getNeighbors(itemId);
 				neighbors = Array.isArray(resp?.neighbors) ? resp.neighbors : [];
 			} catch (err) {
-				console.warn('[smartmemory] enrichment neighbors error (will retry)', err);
+				console.warn(`[smartmemory] enrichment neighbors error (will retry): ${logReason(err)}`);
 				continue;
 			}
 
@@ -487,12 +483,7 @@ export class IngestService {
 				n => (n?.link_type || '').toUpperCase() === 'CONTAINS_ENTITY',
 			);
 
-			console.debug('[smartmemory] enrichment poll attempt', attempt + 1, {
-				itemId,
-				totalNeighbors: neighbors.length,
-				entityCount: entityNeighbors.length,
-				memoryType,
-			});
+			console.debug(`[smartmemory] enrichment poll attempt ${attempt + 1} for ${itemId}: ${entityNeighbors.length} entities, ${neighbors.length} neighbors`);
 
 			// Pipeline reports done when at least one entity is linked OR when
 			// neighbors are present at all (server may have completed with
@@ -547,13 +538,13 @@ export class IngestService {
 				this.notifyMappingsChanged();
 
 				this.emit({ type: 'enrichment-complete', path: file.path, itemId });
-				console.debug('[smartmemory] enrichment complete', file.path, `${entities.length} entities`);
+				console.debug(`[smartmemory] enrichment complete: ${entities.length} entities`);
 				return;
 			}
 		}
 
 		this.emit({ type: 'enrichment-timeout', path: file.path, itemId });
-		console.warn('[smartmemory] enrichment timed out — no neighbors returned for', itemId);
+		console.warn(`[smartmemory] enrichment timed out — no neighbors returned for ${itemId}`);
 	}
 
 	async ingestFolder(files: TFile[]): Promise<BatchResult> {

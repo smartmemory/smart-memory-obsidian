@@ -1,4 +1,5 @@
 import type { SmartMemorySettings } from './types';
+import { logReason } from './util/safe-reason';
 
 /** What makes a connection another one. Kept in memory only, because it holds the API key. */
 export function connectionIdentity(settings: SmartMemorySettings, apiKey: string): string {
@@ -35,7 +36,7 @@ export class Connection {
 			try {
 				fn();
 			} catch (err) {
-				console.error('[smartmemory] could not close something of the old connection', err);
+				console.error(`[smartmemory] could not close something of the old connection: ${logReason(err)}`);
 			}
 		}
 	}
@@ -50,20 +51,20 @@ export class Connection {
 		return async (input, init) => {
 			const url = input instanceof Request ? input.url : input.toString();
 			const save = init?.method === 'POST' && url.split('?')[0].endsWith('/memory/ingest');
-			if (this.ended) return unanswered(url);
+			if (this.ended) return unanswered();
 			try {
 				const answer = await fetchFn(input, init);
 				if (this.live || save) return answer;
 			} catch (err) {
 				if (this.live || save) throw err;
 			}
-			return unanswered(url);
+			return unanswered();
 		};
 	}
 }
 
 /** Obsidian cannot cancel a request, so the wait for it is dropped instead. */
-function unanswered(url: string): Promise<never> {
-	console.warn('[smartmemory] the connection changed, a request of the old one was dropped', url.split('?')[0]);
+function unanswered(): Promise<never> {
+	console.warn('[smartmemory] the connection changed, a request of the old one was dropped');
 	return new Promise<never>(() => {});
 }

@@ -48,12 +48,12 @@ export function readSaveReceipt(result: unknown, path: string): SavedItem {
 	const runId = typeof r?.run_id === 'string' ? r.run_id : undefined;
 	if (r?.admission_error) {
 		const e = r.admission_error;
-		console.warn('[smartmemory] save refused at admission; note not saved', path, e?.code);
+		console.warn('[smartmemory] save refused at admission; note not saved');
 		throw new SaveReceiptError('admission_error', `${e?.code}: ${e?.message}`, runId, r.status_url);
 	}
 	const itemId = r?.subject?.item_id ?? r?.item_id;
 	if (typeof itemId !== 'string' || !itemId) {
-		console.warn('[smartmemory] save receipt names no item_id; note not mapped', path, runId);
+		console.warn('[smartmemory] save receipt names no item_id; note not mapped');
 		throw new SaveReceiptError('no_item_id', 'the save receipt carries no item_id', runId, r?.status_url);
 	}
 	const rev = r?.revision ?? r?.result?.revision;

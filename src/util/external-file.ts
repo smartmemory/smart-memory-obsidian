@@ -7,7 +7,7 @@ import { Notice, TExternalFile, type TFile } from 'obsidian';
  */
 export function isOutsideVault(file: TFile): boolean {
 	if (!TExternalFile || !(file instanceof TExternalFile)) return false;
-	console.warn('[smartmemory] note outside the vault: skipped', file.path);
+	console.warn('[smartmemory] note outside the vault: skipped');
 	new Notice('SmartMemory: this note is not in the vault');
 	return true;
 }

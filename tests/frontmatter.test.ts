@@ -195,10 +195,7 @@ describe('OKF frontmatter helpers', () => {
 
 			expect(frontmatter.smartmemory_id).toBe('item-1');
 			expect(frontmatter.resource).toBe(resource);
-			expect(warning).toHaveBeenCalledWith(
-				'[smartmemory] Legacy smartmemory_id retained: no usable OKF resource to migrate to',
-				expect.anything(),
-			);
+			expect(warning).toHaveBeenCalledWith('[smartmemory] Legacy smartmemory_id retained: no usable OKF resource to migrate to');
 			warning.mockRestore();
 		});
 

@@ -1,4 +1,4 @@
-import { safeReason } from '../util/safe-reason';
+import { logReason, safeReason } from '../util/safe-reason';
 import { TAbstractFile, TFile, Notice } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
 import { KeyedDebouncer } from '../util/debouncer';
@@ -81,11 +81,11 @@ export class VaultEvents {
 				// short-circuits via hash, but at the cost of a redundant
 				// vault read + log noise).
 				if (this.plugin.ingestService?.isSelfWrite(file.path)) {
-					console.debug('[smartmemory] modify event ignored — self-write', file.path);
+					console.debug('[smartmemory] modify event ignored — self-write');
 					return;
 				}
 
-				console.debug('[smartmemory] modify event scheduled', file.path);
+				console.debug('[smartmemory] modify event scheduled');
 				this.modifyDebouncer.schedule(file.path, () => {
 					void this.runAutoIngest(file, 'auto-modify');
 				});
@@ -99,7 +99,7 @@ export class VaultEvents {
 				if (isPathExcluded(file.path, this.plugin.settings, 'auto-create')) return;
 				if (this.plugin.ingestService?.batchInProgress) return;
 
-				console.debug('[smartmemory] create event scheduled', file.path);
+				console.debug('[smartmemory] create event scheduled');
 				this.createDebouncer.schedule(file.path, () => {
 					void this.runAutoIngest(file, 'auto-create');
 				});
@@ -117,23 +117,23 @@ export class VaultEvents {
 		if (isPathExcluded(file.path, this.plugin.settings, pathClass)) return;
 		const service = this.plugin.ingestService;
 		if (!service) {
-			console.warn('[smartmemory] auto-ingest skipped — no ingestService', file.path);
+			console.warn('[smartmemory] auto-ingest skipped — no ingestService');
 			return;
 		}
 		if (service.batchInProgress) {
-			console.debug('[smartmemory] auto-ingest skipped — batch in progress', file.path);
+			console.debug('[smartmemory] auto-ingest skipped — batch in progress');
 			return;
 		}
-		console.debug('[smartmemory] auto-ingest firing', file.path);
+		console.debug('[smartmemory] auto-ingest firing');
 		try {
 			const result = await service.ingestFile(file);
 			if (result.skipped) return;
-			console.debug('[smartmemory] auto-ingest succeeded', file.path);
+			console.debug('[smartmemory] auto-ingest succeeded');
 		} catch (err) {
 			// Surface failures so users notice them; previous silent catch hid
 			// real bugs (HTTP 422, auth issues, contract drift) for entire test
 			// rounds while every ingest looked like a no-op.
-			console.error('[smartmemory] auto-ingest failed', file.path, err);
+			console.error(`[smartmemory] auto-ingest failed: ${logReason(err)}`);
 			new Notice(`SmartMemory: auto-ingest failed: ${safeReason(err)}`, 8000);
 		}
 	}
