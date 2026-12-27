@@ -16,6 +16,8 @@ export class MappingStore {
 	private revisions: Record<string, number>;
 	/** Memories whose note the user deleted, with the path it had. */
 	private deleted: Record<string, string>;
+	/** Notes that carried the id of a deleted note when that was deleted, by that id. */
+	private copies: Record<string, string[]>;
 	/** Older items of edited notes: true while one waits for its removal, false when only a header still names it. */
 	private replaced: Record<string, boolean>;
 	/** Texts that were sent and never answered, by the path of their note. */
@@ -28,6 +30,7 @@ export class MappingStore {
 		this.contentHashes = { ...initial.contentHashes };
 		this.revisions = { ...(initial.revisions ?? {}) };
 		this.deleted = { ...(initial.deleted ?? {}) };
+		this.copies = { ...(initial.copies ?? {}) };
 		this.replaced = { ...(initial.replaced ?? {}) };
 		this.unanswered = { ...(initial.unanswered ?? {}) };
 	}
@@ -47,6 +50,7 @@ export class MappingStore {
 		this.fileToMemory[filePath] = itemId;
 		this.memoryToFile[itemId] = filePath;
 		delete this.deleted[itemId];
+		delete this.copies[itemId];
 		delete this.replaced[itemId];
 	}
 
@@ -82,11 +86,25 @@ export class MappingStore {
 	}
 
 	/** The user deleted the note. Its memory stays on the server and must not become a new note. */
-	noteDeleted(filePath: string): string | null {
+	noteDeleted(filePath: string, copies: string[] = []): string | null {
 		const itemId = this.getMemoryId(filePath);
 		this.handleDelete(filePath);
-		if (itemId) this.deleted[itemId] = filePath;
+		for (const id of Object.keys(this.copies)) this.copies[id] = this.copies[id].filter(path => path !== filePath);
+		if (itemId) {
+			this.memoryDeleted(itemId, filePath);
+			if (copies.length > 0) this.copies[itemId] = copies;
+		}
 		return itemId;
+	}
+
+	/** The memory of a note that was deleted before its save was answered. */
+	memoryDeleted(itemId: string, filePath: string): void {
+		this.deleted[itemId] = filePath;
+	}
+
+	/** The note got its id by being copied from one that was deleted since. */
+	isCopy(itemId: string, filePath: string): boolean {
+		return this.copies[itemId]?.includes(filePath) ?? false;
 	}
 
 	wasDeleted(itemId: string): boolean {
@@ -107,6 +125,7 @@ export class MappingStore {
 			delete this.unanswered[oldPath];
 			this.unanswered[newPath] = text;
 		}
+		for (const id of Object.keys(this.copies)) this.copies[id] = this.copies[id].map(path => path === oldPath ? newPath : path);
 		const itemId = this.fileToMemory[oldPath];
 		if (!itemId) return;
 
@@ -215,7 +234,9 @@ export class MappingStore {
 		}
 		this.entityToFile = { ...other.entityToFile, ...this.entityToFile };
 		for (const [itemId, path] of Object.entries(other.deleted)) {
-			if (!this.memoryToFile[itemId]) this.deleted[itemId] = path;
+			if (this.memoryToFile[itemId]) continue;
+			this.deleted[itemId] = path;
+			if (other.copies[itemId]) this.copies[itemId] = other.copies[itemId];
 		}
 		for (const [itemId, waiting] of Object.entries(other.replaced)) {
 			if (!this.memoryToFile[itemId]) this.replaced[itemId] = waiting;
@@ -231,6 +252,7 @@ export class MappingStore {
 			contentHashes: { ...this.contentHashes },
 			revisions: { ...this.revisions },
 			deleted: { ...this.deleted },
+			copies: { ...this.copies },
 			replaced: { ...this.replaced },
 			unanswered: { ...this.unanswered },
 			lastSyncTimestamp: new Date().toISOString(),

@@ -55,6 +55,7 @@ export async function writeSmartMemoryFrontmatter(
 		}
 		await app.fileManager.processFrontMatter(file, (fm: Frontmatter) => {
 			if (!isLive()) throw new Error('the connection changed, nothing was written');
+			if (okfConformanceEnabled(settings)) dropForeign(fm, workspace);
 			if (fm.smartmemory !== undefined && fm.smartmemory !== null && !isMapping(fm.smartmemory)) {
 				console.warn('[smartmemory] Rejecting invalid OKF smartmemory extension: expected a mapping', fm.smartmemory);
 				throw new Error('OKF smartmemory extension must be a mapping');
@@ -77,42 +78,39 @@ export async function writeSmartMemoryFrontmatter(
 	}
 }
 
-/** Resolve an item id from native OKF resource, with warned legacy fallback. */
-export function readSmartMemoryId(app: App, file: TFile, workspaceId: string): string | null {
-	const frontmatter: Frontmatter | undefined = app.metadataCache.getFileCache(file)?.frontmatter;
-	if (!frontmatter) return null;
-	if (typeof frontmatter.resource === 'string') {
+/** The memory a note header names, in any workspace. A bare id of an old version has no workspace. */
+export function headerMemory(fm: Frontmatter | undefined): { workspace: string | null; id: string } | null {
+	for (const key of ['resource', 'smartmemory_id']) {
+		const value = fm?.[key];
+		if (typeof value !== 'string' || !value) continue;
 		try {
-			const [resourceWorkspace, itemId] = parseResource(frontmatter.resource);
-			if (resourceWorkspace !== workspaceId) {
-				console.warn(
-					'[smartmemory] Ignoring cross-workspace OKF resource (foreign workspace); note treated as unmapped',
-					{ resource: frontmatter.resource, resourceWorkspace, workspaceId, path: file.path },
-				);
-				return null;
-			}
-			return itemId;
-		} catch (error) {
-			console.warn('[smartmemory] Invalid OKF resource; checking legacy smartmemory_id fallback', error);
-		}
-	}
-	if (typeof frontmatter.smartmemory_id === 'string' && frontmatter.smartmemory_id) {
-		console.warn('[smartmemory] Read legacy smartmemory_id fallback during migration');
-		try {
-			const [resourceWorkspace, itemId] = parseResource(frontmatter.smartmemory_id);
-			if (resourceWorkspace !== workspaceId) {
-				console.warn(
-					'[smartmemory] Ignoring cross-workspace OKF resource (foreign workspace); note treated as unmapped',
-					{ resource: frontmatter.smartmemory_id, resourceWorkspace, workspaceId, path: file.path },
-				);
-				return null;
-			}
-			return itemId;
+			const [workspace, id] = parseResource(value);
+			return { workspace, id };
 		} catch {
-			return frontmatter.smartmemory_id;
+			if (key === 'smartmemory_id') return { workspace: null, id: value };
+			console.warn('[smartmemory] the resource of a note is not a SmartMemory address, looking for an older id');
 		}
 	}
 	return null;
+}
+
+/** The item id in the note header, when it is one of this workspace. */
+export function readSmartMemoryId(app: App, file: TFile, workspaceId: string): string | null {
+	const named = headerMemory(app.metadataCache.getFileCache(file)?.frontmatter);
+	if (!named) return null;
+	if (named.workspace !== null && named.workspace !== workspaceId) {
+		console.warn('[smartmemory] a note names a memory of another workspace, it counts as not saved here');
+		return null;
+	}
+	if (named.workspace === null) console.warn('[smartmemory] a note has its memory id in the form of an old version');
+	return named.id;
+}
+
+/** What a note brought along from another workspace does not belong to its memory in this one. */
+function dropForeign(fm: Frontmatter, workspace: string): void {
+	const from = headerMemory(fm)?.workspace;
+	if (!from || from === workspace) return;
+	for (const key of ['resource', 'smartmemory', 'smartmemory_id', 'smartmemory_entities', 'smartmemory_relations']) delete fm[key];
 }
 
 /**

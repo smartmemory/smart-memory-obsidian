@@ -39,7 +39,7 @@ function createApp(frontmatters: Record<string, any> = {}) {
 			}),
 		},
 		metadataCache: { getFileCache: vi.fn((file: any) => ({ frontmatter: frontmatters[file.path] ?? {} })) },
-		vault: { read: vi.fn(async (file: any) => file._content ?? ''), getMarkdownFiles: vi.fn((): any[] => []) },
+		vault: { read: vi.fn(async (file: any) => file._content ?? ''), getMarkdownFiles: vi.fn((): any[] => []), getAbstractFileByPath: (path: string) => ({ path }) },
 		_frontmatters: frontmatters,
 	};
 }

@@ -313,6 +313,7 @@ export default class SmartMemoryPlugin extends Plugin {
 	private maybeStartIngestService(): void {
 		if (!this.client) return;
 		const { connection } = this;
+		let foreignNoteSeen = false;
 		const service = new IngestService({
 			client: this.client,
 			app: this.app,
@@ -336,6 +337,10 @@ export default class SmartMemoryPlugin extends Plugin {
 					this.graphRevision += 1;
 					this.noteRenewed(event.path);
 					this.statusBar?.setLastSync(new Date());
+				} else if (event.type === 'foreign-note') {
+					if (foreignNoteSeen) return;
+					foreignNoteSeen = true;
+					new Notice('SmartMemory: this note was saved in another workspace before. It is a new memory in this one. Other notes like it are saved the same way.', 10000);
 				} else if (event.type === 'enrichment-timeout') {
 					this.surfaceEnrichmentTimeout(event.path);
 				} else if (event.type === 'ingest-error' && !event.thrown) {

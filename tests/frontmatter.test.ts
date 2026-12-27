@@ -129,10 +129,7 @@ describe('OKF frontmatter helpers', () => {
 			frontmatter.resource = 'smartmemory://team-b/item-1';
 			const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
 			expect(readSmartMemoryId(mockApp, mockFile, 'team-a')).toBeNull();
-			expect(warning).toHaveBeenCalledWith(
-				'[smartmemory] Ignoring cross-workspace OKF resource (foreign workspace); note treated as unmapped',
-				expect.anything(),
-			);
+			expect(warning).toHaveBeenCalledWith('[smartmemory] a note names a memory of another workspace, it counts as not saved here');
 			warning.mockRestore();
 		});
 

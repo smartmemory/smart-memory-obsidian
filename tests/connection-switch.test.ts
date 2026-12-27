@@ -92,9 +92,12 @@ describe.each(SWITCHES)('after another %s was set', (_name, change) => {
 		expect(waiting.contentEl.textContent).toBe('');
 	});
 
-	it('the search pane asks the new connection and never shows the old answer', async () => {
+	it('the search pane starts empty, asks nothing by itself and never shows the old answer', async () => {
 		const view = await world.open('smartmemory-search', new SearchView({} as any, world.plugin));
 		view.inputEl.value = 'question';
+		view.entityEl.value = 'Entity of A';
+		view.memoryTypeEl.value = 'decision';
+		view.originEl.value = 'mcp:';
 		view.onQueryChange();
 		await vi.advanceTimersByTimeAsync(400);
 		const [old] = world.to('/memory/search');
@@ -102,8 +105,22 @@ describe.each(SWITCHES)('after another %s was set', (_name, change) => {
 		await vi.advanceTimersByTimeAsync(400);
 		old.answer([{ item_id: 'x', content: 'Secret of A', memory_type: 'semantic', origin: 'import:obsidian' }]);
 		await settle();
-		expect(view.contentEl.textContent).not.toContain('Secret of A');
+		expect(view.resultsEl.textContent).toBe('');
+		expect([view.inputEl, view.entityEl, view.memoryTypeEl, view.originEl].map((el: any) => el.value)).toEqual(['', '', '', 'import:obsidian']);
+		expect(world.to('/memory/search')).toHaveLength(1);
+		view.inputEl.value = 'another question';
+		view.onQueryChange();
+		await vi.advanceTimersByTimeAsync(400);
 		expect(world.to('/memory/search')).toHaveLength(2);
+	});
+
+	it('a question that was just typed is not sent to the new connection', async () => {
+		const view = await world.open('smartmemory-search', new SearchView({} as any, world.plugin));
+		view.inputEl.value = 'question for A';
+		view.onQueryChange();
+		await world.change(change);
+		await vi.advanceTimersByTimeAsync(400);
+		expect(world.to('/memory/search')).toHaveLength(0);
 	});
 
 	it('an answer to a panel does not fill the cache of the new connection', async () => {
@@ -205,6 +222,18 @@ describe('a save that runs during the switch', () => {
 		await world.change({ workspaceId: 'ws-b' });
 		expect(Notice.lastMessage).toMatch(/connection changed while notes were being saved/);
 	});
+});
+
+it('says once per connection that notes of another workspace are saved anew', async () => {
+	const seen = () => {
+		Notice.lastMessage = null;
+		world.plugin.ingestService.onEvent({ type: 'foreign-note', path: NOTE });
+		return Notice.lastMessage;
+	};
+	expect(seen()).toMatch(/another workspace/);
+	expect(seen()).toBeNull();
+	await world.change({ workspaceId: 'ws-b' });
+	expect(seen()).toMatch(/another workspace/);
 });
 
 describe('what is not a switch', () => {

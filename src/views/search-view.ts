@@ -7,6 +7,7 @@ import { openNote } from '../util/open-note';
 import { handleQuotaError } from '../util/quota-errors';
 
 export const SEARCH_VIEW_TYPE = 'smartmemory-search';
+const VAULT_ORIGIN = 'import:obsidian';
 
 export class SearchView extends ItemView {
 	private plugin: SmartMemoryPlugin;
@@ -65,7 +66,7 @@ export class SearchView extends ItemView {
 		// would show up alongside its evolved twin and the user has no idea
 		// why the same content appears twice. Clearing this input shows
 		// everything.
-		this.originEl.value = 'import:obsidian';
+		this.originEl.value = VAULT_ORIGIN;
 		this.originEl.addEventListener('input', () => this.onQueryChange());
 
 		this.entityEl = filtersEl.createEl('input', {
@@ -81,8 +82,10 @@ export class SearchView extends ItemView {
 		}));
 	}
 
-	/** Another connection: asks it the same question instead of showing the old answer. */
+	/** Another connection: the pane starts empty. What was typed is not sent there until someone asks again. */
 	refresh(): void {
+		for (const field of [this.inputEl, this.entityEl, this.memoryTypeEl]) if (field) field.value = '';
+		if (this.originEl) this.originEl.value = VAULT_ORIGIN;
 		this.onQueryChange();
 	}
 

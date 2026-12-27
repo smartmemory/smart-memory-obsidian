@@ -4,7 +4,8 @@ import type { MappingStore } from '../bridge/mapping-store';
 import type { SmartMemorySettings } from '../types';
 import { writeSmartMemoryFrontmatter } from '../bridge/frontmatter';
 import { noteMemoryId, notesNaming, type NoteIdHost } from '../bridge/note-id';
-import { parseOkf, type OkfDocument } from '../bridge/okf';
+import { parseOkf, parseResource, type OkfDocument } from '../bridge/okf';
+import { resourceWorkspace } from '../bridge/resource-workspace';
 import { isPathExcluded } from '../util/exclusions';
 import { logReason } from '../util/safe-reason';
 import { readSaveReceipt, storedDespiteFailure, type SavedItem } from './save-receipt';
@@ -14,6 +15,8 @@ export type IngestEvent =
 	| { type: 'ingest-complete'; path: string; itemId: string }
 	/** `thrown`: the error is also thrown to the caller, which shows it; otherwise only this event carries it. */
 	| { type: 'ingest-error'; path: string; error: string; thrown?: boolean }
+	/** The note was saved in another workspace before, and is a new memory in this one. */
+	| { type: 'foreign-note'; path: string }
 	| { type: 'enrichment-start'; path: string; itemId: string }
 	| { type: 'enrichment-complete'; path: string; itemId: string }
 	| { type: 'enrichment-timeout'; path: string; itemId: string }
@@ -61,8 +64,8 @@ export interface IngestFileOptions {
 
 export interface IngestFileResult {
 	itemId: string;
-	/** `stopped`: the connection changed before the note was finished. */
-	skipped?: 'excluded' | 'empty' | 'unmatched' | 'stopped';
+	/** `stopped`: the connection changed before the note was finished. `deleted`: the note is gone from the vault. */
+	skipped?: 'excluded' | 'empty' | 'unmatched' | 'stopped' | 'deleted';
 	/** The note's own item id matched a server item, so it was adopted without a save. */
 	adopted?: boolean;
 }
@@ -147,6 +150,10 @@ export class IngestService {
 		return { app: this.app, mappingStore: this.store, settings: this.settings };
 	}
 
+	private isGone(file: TFile): boolean {
+		return !this.app.vault.getAbstractFileByPath(file.path);
+	}
+
 	private knownId(file: TFile): string | null {
 		return noteMemoryId(this.host, file);
 	}
@@ -163,7 +170,7 @@ export class IngestService {
 	}
 
 	/** True only when the server says so. When it cannot be asked, the edit is saved. */
-	private async isGone(id: string): Promise<boolean> {
+	private async isMissing(id: string): Promise<boolean> {
 		try {
 			return await this.remoteItem(id) === null;
 		} catch (err) {
@@ -174,7 +181,7 @@ export class IngestService {
 
 	/** Saves the text of a note. Null when it may no longer be sent. */
 	private async saveNote(content: string, file: TFile, okf: OkfDocument | null): Promise<SavedItem | null> {
-		const stop = () => !this.isLive() || isPathExcluded(file.path, this.settings, 'ingest-file');
+		const stop = () => !this.isLive() || this.isGone(file) || isPathExcluded(file.path, this.settings, 'ingest-file');
 		await this.removing;
 		if (stop()) return null;
 		if (this.settings.mode !== 'lite') return this.saveContent(content, file.path, okf);
@@ -220,7 +227,7 @@ export class IngestService {
 		for (const id of waiting) {
 			if (!this.isLive()) return;
 			// Another note may still have it: a copy, or one with the same text.
-			if (this.store.getFilePath(id) || notesNaming(this.host, id).some(file => !this.store.getMemoryId(file.path))) {
+			if (this.store.getFilePath(id) || notesNaming(this.app, id).some(file => !this.store.getMemoryId(file.path))) {
 				this.store.forgetReplaced(id);
 				continue;
 			}
@@ -234,7 +241,7 @@ export class IngestService {
 			}
 			this.store.replacedRemoved(id);
 		}
-		for (const id of gone) if (notesNaming(this.host, id).length === 0) this.store.forgetReplaced(id);
+		for (const id of gone) if (notesNaming(this.app, id).length === 0) this.store.forgetReplaced(id);
 		this.notifyMappingsChanged();
 	}
 
@@ -291,6 +298,9 @@ export class IngestService {
 			const newHash = hashContent(content);
 			const oldHash = this.store.getContentHash(file.path);
 			const existingId = this.knownId(file);
+			// The address and envelope of another memory do not describe this one.
+			const names = okf ? namedMemory(okf, raw, existingId, resourceWorkspace(this.settings)) : 'own';
+			if (okf && names !== 'own') okf = { ...okf, resource: null, smartmemory: {} };
 
 			let itemId: string;
 			let saved: SavedItem | null = null;
@@ -341,17 +351,23 @@ export class IngestService {
 				// hosted service finds the item by the path and changes it in place.
 				// Lite answers with a new one, and the older one goes when the new
 				// one is on record (removeReplaced).
-				if (existingId && !options.userInitiated && await this.isGone(existingId)) {
+				if (existingId && !options.userInitiated && await this.isMissing(existingId)) {
 					return this.unmatched(file.path, existingId);
 				}
 				if (excluded()) return { itemId: '', skipped: 'excluded' };
 				saved = await this.saveNote(content, file, okf);
 				itemId = saved?.itemId ?? '';
 			}
-			if (!itemId) return { itemId: '', skipped: this.isLive() ? 'excluded' : 'stopped' };
+			if (!itemId) return { itemId: '', skipped: !this.isLive() ? 'stopped' : this.isGone(file) ? 'deleted' : 'excluded' };
 
 			for (const older of [existingId, this.store.getMemoryId(file.path)]) {
 				if (older && older !== itemId) this.store.replace(older);
+			}
+			if (this.isGone(file)) {
+				// Its memory stays on the server, as with every deleted note, and out of the lists.
+				this.store.memoryDeleted(itemId, file.path);
+				this.notifyMappingsChanged();
+				return { itemId, skipped: 'deleted' };
 			}
 			this.store.set(file.path, itemId);
 			this.store.setContentHash(file.path, newHash);
@@ -360,6 +376,8 @@ export class IngestService {
 			// The note is saved in the old workspace, and only its list knows it.
 			if (!this.isLive()) return { itemId, skipped: 'stopped' };
 			if (excluded()) return { itemId: '', skipped: 'excluded' };
+
+			if (names === 'foreign' && !existingId) this.emit({ type: 'foreign-note', path: file.path });
 
 			// Mark before writing so the modify event fired by our own write
 			// is suppressed at the vault-events layer.
@@ -454,7 +472,7 @@ export class IngestService {
 			if (this.pollDelayMs > 0) {
 				await sleep(this.pollDelayMs);
 			}
-			if (excluded() || !this.isLive()) return;
+			if (excluded() || !this.isLive() || this.isGone(file)) return;
 
 			let neighbors: MemoryNeighbor[] = [];
 			try {
@@ -481,7 +499,7 @@ export class IngestService {
 			// zero entities). We treat the first non-empty neighbors response
 			// as terminal; otherwise keep polling.
 			if (neighbors.length > 0) {
-				if (excluded()) return;
+				if (excluded() || this.isGone(file)) return;
 				// Stale check: did a newer ingest replace our mapping?
 				const currentMapping = this.store.getMemoryId(file.path);
 				if (currentMapping && currentMapping !== itemId) {
@@ -586,6 +604,23 @@ export class IngestService {
 	private emit(event: IngestEvent): void {
 		this.onEvent?.(event);
 	}
+}
+
+/** Whose memory the header names: the note's own, one of another workspace, or that of the note it was copied from. */
+function namedMemory(okf: OkfDocument, raw: string, ownId: string | null, workspace: string): 'own' | 'foreign' | 'copy' {
+	const { resource } = okf;
+	if (typeof resource !== 'string') return 'own';
+	let named: [workspace: string, id: string];
+	try {
+		named = parseResource(resource);
+	} catch {
+		if (resource.startsWith('smartmemory:')) return 'copy';
+		// Any other address is the user's own. Without one, this is the bare id of an old version.
+		if (/^["']?resource["']?\s*:/m.test(raw.slice(0, raw.length - okf.body.length))) return 'own';
+		named = [workspace, resource];
+	}
+	if (named[0] !== workspace) return workspace ? 'foreign' : 'copy';
+	return named[1] === ownId ? 'own' : 'copy';
 }
 
 function ingestContext(path: string, okf: OkfDocument | null): Record<string, unknown> {

@@ -9,6 +9,7 @@ const WHY_SKIPPED = {
 	empty: 'note is empty',
 	excluded: 'note is in an excluded folder',
 	unmatched: 'the server does not have the memory of this note any more',
+	deleted: 'the note was deleted',
 	stopped: 'the connection changed before the note was finished',
 };
 

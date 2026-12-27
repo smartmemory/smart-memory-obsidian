@@ -41,6 +41,8 @@ function createMockApp() {
 		},
 		vault: {
 			read: vi.fn(async (file: any) => file._content ?? ''),
+			getMarkdownFiles: (): any[] => [],
+			getAbstractFileByPath: (path: string) => ({ path }),
 		},
 		_frontmatters: frontmatters,
 	};

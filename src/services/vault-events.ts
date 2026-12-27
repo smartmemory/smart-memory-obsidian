@@ -3,6 +3,7 @@ import { TAbstractFile, TFile, Notice } from 'obsidian';
 import type SmartMemoryPlugin from '../main';
 import { KeyedDebouncer } from '../util/debouncer';
 import { everyMappingStore } from '../bridge/mapping-scopes';
+import { forgetNote } from '../bridge/note-id';
 import { isPathExcluded } from '../util/exclusions';
 
 /**
@@ -60,7 +61,7 @@ export class VaultEvents {
 			app.vault.on('delete', (file: TAbstractFile) => {
 				if (!(file instanceof TFile)) return;
 				const itemId = this.plugin.mappingStore.getMemoryId(file.path);
-				for (const store of everyMappingStore(this.plugin)) store.noteDeleted(file.path);
+				for (const store of everyMappingStore(this.plugin)) forgetNote(app, store, file.path);
 				if (itemId) this.plugin.noteDeleted.emit(itemId);
 				this.modifyDebouncer.cancel(file.path);
 				this.createDebouncer.cancel(file.path);
